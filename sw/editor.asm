@@ -1,0 +1,1548 @@
+; Copyright (C) 2026 Elle Ball
+; SPDX-License-Identifier: GPL-2.0-or-later
+;
+; editor.asm - the on-screen voice editor's program (docs/UI_EDITOR_PLAN.md),
+; for the second HD6303 in rtl/board/dx7_editor.sv. Assemble with
+; tools/build_editor.sh (Macro Assembler AS: asl + p2bin), which writes
+; rtl/mem/editor.hex. The Edit page tables come from tools/gen_ed_edit.py.
+;
+; The Directory shows the 32 internal voice names. The Edit page shows
+; the voice in the edit buffer; Tab opens the synth's Function controls
+; or returns to the previous view. Every frame, in vertical blank, the current
+; page is redrawn from the DX7's RAM, so the screen follows whatever the
+; panel or MIDI does. The page follows the firmware's mode: EDIT shows the
+; Edit page, play mode the Directory, and FUNCTION shows the Function page.
+;
+; F10 hands the PC keyboard to the editor (rows 0-1 say which).
+; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit,
+; the cursor keys move the Edit page cursor, and
+; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
+; by ten. The editor never writes the firmware's memory: it presses the
+; DX7's own buttons (EDIT, OP SELECT, the parameter's edit button, NO/YES)
+; one at a time, rereading the firmware's state before each press, until
+; the firmware has the parameter under the cursor selected and the steps
+; are done. The red cursor is always where the firmware is; a yellow one
+; marks where the editor is still heading.
+;
+; Screen: 40 x 26 cells; cell (row, col) at SCR + (row * 40 + col) * 2,
+; character then attribute (fg << 4 | bg). Rows 0-1, cells 12-27 show the
+; LCD (drawn by the video hardware); the rest is ours.
+
+	cpu	6301			; the 6303 has the 6301 instruction set
+
+; ------------------------------------------------------------- hardware
+SCR	equ	$4000
+STAT	equ	$5000			; R: b0 vblank, b1 firmware, b2 keys
+LEDL	equ	$5001			; LED segments, active low
+LEDR	equ	$5002
+KEYC	equ	$5003			; last PS/2 key code
+KEYF	equ	$5004			; b0 E0 code, b1 pressed, b7 new
+SWIO	equ	$5006			; W: b7 press / release, b5-0 switch
+
+; the DX7's RAM (symbols from the v1.8 disassembly)
+VOICES	equ	$1000			; 32 x 128 bytes, packed; name at +118
+EDBUF	equ	$2000			; M_PATCH_BUFFER_EDIT, 155 bytes
+OPSTAT	equ	$209B			; operator on/off, bit 0 = OP6
+PATCHNO	equ	$209D			; M_PATCH_NUMBER_CURRENT, 0-31
+SELOP	equ	$209F			; selected operator, 0 = OP6
+INMODE	equ	$20A1			; 0 play, 1 edit, 2 function
+CURPAR	equ	$20A3			; edit parameter = edit button - 1
+UISEL	equ	$20A4			; 5 = normal function controls
+CURFUN	equ	$20A8			; function parameter = member button - 1
+MONOPOL	equ	$20A9			; 0 poly, 1 mono
+PORTMODE equ	$20AA			; poly: retain/follow, mono: fingered/full time
+GLISS	equ	$20AB			; 0 off, 1 on
+CRTINT	equ	$20AF			; M_PATCH_CURRENT_CRT_OR_INT, 0 = internal
+BENDRNG	equ	$2328			; pitch bend range, in semitones
+BENDSTEP equ	$2329			; 0 continuous, otherwise stepped
+MIDICH	equ	$2573			; M_MIDI_RX_CH, 0-15
+PORTIME	equ	$257D			; portamento time, 0-99
+; the firmware CPU's on-chip RAM $80-$FF, copied to $3000-$307F
+FWRAM	equ	$3000-$80
+FW_KBD	equ	FWRAM+$94		; E24/E25 left (0) / right ($FF)
+FW_EG	equ	FWRAM+$95		; E21/E22 rate/level 1-4 (0-3)
+FW_OSC	equ	FWRAM+$96		; E17 osc mode (0) / sync (1)
+
+; panel switches (dx7_panel_kbd.sv numbering)
+SW_OPSEL equ	35
+SW_EDIT	equ	36
+SW_FUNC	equ	39
+SW_NO	equ	40
+SW_YES	equ	41
+
+PAGE_FUNC equ	2
+UI_FUNC	equ	5
+
+; ------------------------------------------------------- colours (MSX)
+BLACK	equ	$1
+DBLUE	equ	$4
+LBLUE	equ	$5
+CYAN	equ	$7
+MRED	equ	$8
+DYELLOW	equ	$A
+LYELLOW	equ	$B
+DGREEN	equ	$C
+MAGENTA	equ	$D
+GREY	equ	$E
+WHITE	equ	$F
+
+A_TOP	equ	(GREY<<4)|BLACK		; rows 0-1 around the LCD
+A_HEAD	equ	(WHITE<<4)|DBLUE	; page title
+A_BAR	equ	(BLACK<<4)|CYAN		; title bar, right half
+A_NUM	equ	(BLACK<<4)|CYAN		; voice numbers
+A_NAME	equ	(WHITE<<4)|DBLUE	; voice names, page background
+A_CURN	equ	(WHITE<<4)|MRED		; number of the current voice
+A_CURV	equ	(WHITE<<4)|LBLUE	; name of the current voice
+A_EMPTY	equ	(LBLUE<<4)|DBLUE	; no voice (cartridge, later)
+A_HELP	equ	(DGREEN<<4)|GREY	; key help
+A_CRED	equ	(MAGENTA<<4)|GREY
+A_LBL	equ	(CYAN<<4)|DBLUE		; Edit page labels
+A_VAL	equ	(WHITE<<4)|DBLUE	; Edit page values
+A_CUR	equ	(WHITE<<4)|MRED		; parameter the firmware has selected
+A_TGT	equ	(BLACK<<4)|LYELLOW	; where the editor is heading
+A_OPON	equ	(BLACK<<4)|DYELLOW	; operator title, on
+A_OPOFF	equ	(WHITE<<4)|LBLUE	; operator title, off
+
+; cell address
+pos	function row,col,SCR+((row)*40+(col))*2
+
+; --------------------------------------------- variables (on-chip RAM)
+	org	$0080
+src	rmb	2			; copy source
+dst	rmb	2			; next cell to write
+lim	rmb	2			; fill end
+eptr	rmb	2			; value table pointer
+fptr	rmb	2			; field record pointer
+v16	rmb	2			; number to print
+pw	rmb	2			; power of ten
+attr	rmb	1			; attribute for the current text
+cnt	rmb	1
+num	rmb	1			; voice number, BCD
+vno	rmb	1			; voice index 0-47
+cur	rmb	1			; current internal voice 0-31, $FF none
+fwok	rmb	1			; STAT bit 1 this frame
+shown	rmb	1			; (page << 2) | fwok | pitchview as laid out
+page	rmb	1			; 0 Directory, 1 Edit, 2 Function
+voicepg	rmb	1			; most recent Directory or Edit view
+prevmd	rmb	1			; INMODE last frame
+prevpar	rmb	1			; last edit parameter, $FF outside edit mode
+pitchview rmb	1			; block B: 0 LFO, 1 Pitch EG
+arg	rmb	1			; value argument
+tmp	rmb	2
+dig	rmb	4			; decimal digits
+dpos	rmb	1			; decimal point position
+supz	rmb	1			; blank a leading zero
+idx	rmb	1
+hf	rmb	1			; help line: button flags
+fwfld	rmb	1			; field the firmware has selected, $FF
+target	rmb	1			; field under the cursor, $FF
+edtarget rmb	1			; Edit field saved while another page is visible
+want	rmb	1			; nonzero: still pressing towards target
+pend	rmb	1			; value steps still to press (signed)
+tries	rmb	1			; presses since the last key
+injt	rmb	1			; frames left of the current tap
+injsw	rmb	1			; switch being tapped
+insdn	rmb	1			; Ins held
+
+; ---------------------------------------------------------------- code
+	org	$E000
+reset:
+	lds	#$0FFF			; stack at the top of work RAM
+	ldaa	#$FF
+	staa	shown
+	staa	prevmd
+	staa	prevpar
+	staa	target
+	staa	edtarget
+	staa	fwfld
+	clr	page
+	clr	voicepg
+	clr	pitchview
+	clr	want
+	clr	pend
+	clr	injt
+	clr	insdn
+
+frame:
+	; wait for the start of vertical blank, reading keys meanwhile
+fr_w1:	jsr	keypoll
+	ldaa	STAT
+	bita	#1
+	bne	fr_w1
+fr_w2:	jsr	keypoll
+	ldaa	STAT
+	bita	#1
+	beq	fr_w2
+
+	ldaa	STAT
+	anda	#2
+	staa	fwok
+	beq	fr_lay
+	jsr	follow
+	jsr	follow_blockb
+fr_lay:	ldaa	page			; firmware there or not, other page:
+	asla
+	asla
+	oraa	fwok			; new layout
+	oraa	pitchview
+	cmpa	shown
+	beq	fr_same
+	staa	shown
+	jsr	layout
+fr_same:
+	jsr	leds
+	jsr	kbdmode
+	tst	fwok
+	beq	frame
+	jsr	midi_ch
+	jsr	findfw
+	tst	page
+	bne	fr_ed
+	jsr	dir_names
+	bra	fr_inj
+fr_ed:	ldaa	page
+	cmpa	#PAGE_FUNC
+	beq	fr_fn
+	jsr	edit_draw
+	bra	fr_inj
+fr_fn:	jsr	func_draw
+fr_inj:	jsr	inject
+	bra	frame
+
+; ------------------------------------------------- static page layout
+layout:
+	ldaa	#BLACK
+	staa	STAT			; border
+	ldx	#pos(2,0)
+	stx	lim
+	ldx	#SCR
+	ldd	#A_TOP			; char 0 (blank), attribute
+	bsr	fill
+	ldx	#pos(23,0)		; page background
+	tst	page
+	bne	lay_bg
+	ldx	#pos(19,0)
+lay_bg:	stx	lim
+	ldx	#pos(2,0)
+	ldd	#A_NAME
+	bsr	fill
+	ldx	#pos(26,0)		; help rows
+	stx	lim
+	ldx	#pos(23,0)
+	tst	page
+	bne	lay_hl
+	ldx	#pos(19,0)
+lay_hl:	ldd	#A_HELP
+	bsr	fill
+	ldx	#t_common
+	bsr	texts
+	tst	fwok
+	bne	lay_pg
+	ldx	#t_nofw
+	bra	texts
+lay_pg:	tst	page
+	bne	lay_ed
+	ldx	#t_dir
+	bra	texts
+lay_ed:	ldaa	page
+	cmpa	#PAGE_FUNC
+	bne	lay_voice
+	ldx	#t_func
+	bra	texts
+lay_voice:
+	ldx	#t_edhd
+	bsr	texts
+	ldx	#t_edit
+	bsr	texts
+	ldx	#t_lfo
+	tst	pitchview
+	beq	lay_b
+	ldx	#t_pitch
+lay_b:
+	bra	texts
+
+; fill cells from X up to lim with D (A = character, B = attribute)
+fill:
+	std	0,x
+	inx
+	inx
+	cpx	lim
+	bne	fill
+	rts
+
+; draw a list of texts: fdb cell address, fcb attribute, characters, 0;
+; the list ends with fdb 0
+texts:
+	ldd	0,x
+	beq	tx_end
+	std	dst
+	ldaa	2,x
+	staa	attr
+	inx
+	inx
+	inx
+tx_ch:	ldaa	0,x
+	beq	tx_next
+	inx
+	stx	src
+	ldab	attr
+	ldx	dst
+	std	0,x
+	inx
+	inx
+	stx	dst
+	ldx	src
+	bra	tx_ch
+tx_next:
+	inx
+	bra	texts
+tx_end:	rts
+
+; --------------------------------------------------------- text output
+; putc: A = character at dst in attr, dst moves on
+putc:
+	ldab	attr
+	ldx	dst
+	std	0,x
+	inx
+	inx
+	stx	dst
+	rts
+
+; puts: X = string ending in 0
+puts:
+	stx	src
+ps_lp:	ldx	src
+	ldaa	0,x
+	beq	ps_end
+	inx
+	stx	src
+	bsr	putc
+	bra	ps_lp
+ps_end:	rts
+
+; putn: X = string, cnt = length
+putn:
+	stx	src
+pn_lp:	ldx	src
+	ldaa	0,x
+	inx
+	stx	src
+	bsr	putc
+	dec	cnt
+	bne	pn_lp
+	rts
+
+; put2: A = 0-99 as two digits
+put2:
+	clr	tmp
+p2_lp:	cmpa	#10
+	bcs	p2_d
+	suba	#10
+	inc	tmp
+	bra	p2_lp
+p2_d:	psha
+	ldaa	tmp
+	adda	#'0'
+	bsr	putc
+	pula
+	adda	#'0'
+	bra	putc
+
+; ---------------------------------------------------------------- keys
+; Called while waiting for vertical blank: handles one waiting key event.
+keypoll:
+	ldaa	KEYF
+	bmi	kp_ev
+	rts
+kp_ev:	ldab	KEYC
+	staa	KEYF			; taken
+	bita	#2
+	bne	kp_dn
+	; released: only Ins matters
+	bita	#1
+	beq	kp_end
+	cmpb	#$70
+	bne	kp_end
+	clr	insdn
+kp_end:	rts
+kp_dn:	bita	#1
+	bne	kp_ext
+	cmpb	#$05			; F1: other page
+	bne	kp_f2
+	ldaa	voicepg
+	eora	#1
+	jmp	setpage
+kp_f2:
+	cmpb	#$06			; F2: LFO / Pitch EG (Edit)
+	bne	kp_tab
+	ldaa	page
+	cmpa	#1
+	bne	kp_end
+	ldaa	pitchview
+	eora	#1
+	staa	pitchview
+	ldaa	#BLOCKB
+	staa	target
+	jmp	mv_set
+kp_tab:	cmpb	#$0D			; Tab: open/close Function
+	bne	kp_mn
+	ldaa	page
+	cmpa	#PAGE_FUNC
+	beq	kp_back
+	jsr	setfunc
+	ldaa	INMODE
+	cmpa	#PAGE_FUNC
+	bne	kp_fn
+	ldaa	UISEL
+	cmpa	#UI_FUNC
+	beq	kp_end
+kp_fn:	ldaa	#1
+	staa	want
+	rts
+kp_back:
+	ldaa	voicepg
+	jmp	setpage
+kp_mn:	ldaa	#-1
+	cmpb	#$4E			; -
+	beq	kp_val
+	ldaa	#1
+	cmpb	#$55			; =
+	beq	kp_val
+	rts
+kp_ext:	clra				; cursor keys: 0-3 up down left right
+	cmpb	#$75
+	beq	kp_mv
+	inca
+	cmpb	#$72
+	beq	kp_mv
+	inca
+	cmpb	#$6B
+	beq	kp_mv
+	inca
+	cmpb	#$74
+	beq	kp_mv
+	cmpb	#$70			; Ins
+	bne	kp_hm
+	staa	insdn			; (A = 3, nonzero)
+	rts
+kp_hm:	ldaa	#-1
+	cmpb	#$6C			; Home
+	beq	kp_10
+	ldaa	#1
+	cmpb	#$71			; Del
+	beq	kp_10
+	ldaa	#-10
+	cmpb	#$7A			; PgDn
+	beq	kp_val
+	ldaa	#10
+	cmpb	#$7D			; PgUp
+	beq	kp_val
+	rts
+kp_10:	tst	insdn			; Ins held: ten steps
+	beq	kp_val
+	ldab	#10
+	tsta
+	bpl	kp_m10
+	ldab	#-10
+kp_m10:	tba
+kp_val:	jmp	addval
+kp_mv:	jmp	move
+
+; move: A = direction (0 up, 1 down, 2 left, 3 right)
+move:
+	tst	page
+	beq	mv_end
+	staa	tmp
+	ldab	target
+	cmpb	#$FF
+	bne	mv_nb
+	clr	target			; no cursor yet: the first field
+	bra	mv_set
+mv_nb:	jsr	fldptr
+	ldaa	page
+	cmpa	#1
+	bne	mv_nav
+	tst	pitchview
+	beq	mv_nav
+	ldab	target
+	cmpb	#BLOCKB
+	bcc	mv_nav
+	ldaa	#4
+	mul
+	addd	#pitchnav
+	std	fptr
+	ldx	fptr
+	ldab	tmp
+	abx
+	ldaa	0,x
+	bra	mv_target
+mv_nav:
+	ldab	tmp
+	abx
+	ldaa	8,x
+mv_target:
+	staa	target
+mv_set:	clr	pend
+	clr	tries
+	ldaa	#1
+	staa	want
+mv_end:	rts
+
+; addval: A = steps to add (signed)
+addval:
+	tst	page
+	beq	av_end
+	ldab	target
+	cmpb	#$FF
+	beq	av_end
+	adda	pend
+	cmpa	#99
+	ble	av_lo
+	ldaa	#99
+av_lo:	cmpa	#-99
+	bge	av_st
+	ldaa	#-99
+av_st:	staa	pend
+	clr	tries
+	ldaa	#1
+	staa	want
+av_end:	rts
+
+; ------------------------------------------------------ firmware state
+; Follow firmware mode changes. Tab and F1 can also change the view.
+follow:
+	ldaa	INMODE
+	cmpa	prevmd
+	beq	fo_end
+	staa	prevmd
+	cmpa	#PAGE_FUNC
+	bls	setpage
+fo_end:	rts
+
+; A panel selection of an LFO or Pitch EG button reveals its fields.
+; While injecting, transient firmware selections leave the chosen view alone.
+follow_blockb:
+	ldaa	page
+	cmpa	#1
+	bne	fb_reset
+	ldaa	INMODE
+	cmpa	#1
+	beq	fb_edit
+fb_reset:
+	ldaa	#$FF
+	staa	prevpar
+	rts
+fb_edit:
+	ldaa	CURPAR
+	cmpa	prevpar
+	beq	fb_end
+	staa	prevpar
+	cmpa	#28			; E29/E30, Pitch EG rate/level
+	beq	fb_pitch
+	cmpa	#29
+	beq	fb_pitch
+	cmpa	#8			; E9-E15, LFO
+	bcs	fb_end
+	cmpa	#14
+	bhi	fb_end
+	clrb
+	bra	fb_target
+fb_pitch:
+	ldab	#1
+fb_target:
+	tst	want
+	bne	fb_end
+	cmpb	pitchview
+	beq	fb_end
+	stab	pitchview
+	ldab	target
+	cmpb	#BLOCKB
+	bcs	fb_end
+	ldab	#BLOCKB
+	stab	target
+fb_end:	rts
+
+setfunc:
+	ldaa	#PAGE_FUNC
+setpage:
+	cmpa	page
+	beq	fo_end
+	ldab	page
+	cmpb	#1
+	bne	sp_save
+	ldab	target
+	stab	edtarget
+sp_save:
+	staa	page
+	clr	want
+	clr	pend
+	clr	tries
+	ldab	#$FF
+	cmpa	#PAGE_FUNC
+	beq	sp_func
+	staa	voicepg
+	cmpa	#1
+	bne	sp_target
+	ldab	edtarget
+	bra	sp_target
+sp_func:
+	clrb				; first Function field
+sp_target:
+	stab	target
+	rts
+
+; fldptr: B = field index -> X = its record (12 bytes)
+fldptr:
+	ldx	#fld_tab
+	ldaa	page
+	cmpa	#PAGE_FUNC
+	beq	fp_func
+	tst	pitchview
+	beq	fp_offset
+	cmpb	#BLOCKB
+	bcs	fp_offset
+	ldx	#pitchfields-12*BLOCKB
+	bra	fp_offset
+fp_func:
+	ldx	#funfields
+fp_offset:
+	stx	fptr
+	ldaa	#12
+	mul
+	addd	fptr
+	std	fptr
+	ldx	fptr
+	rts
+
+; findfw: fwfld = the field the firmware has selected (matching mode,
+; button, and operator or sub-parameter if applicable);
+; without pending work the cursor follows it
+findfw:
+	ldaa	#$FF
+	staa	fwfld
+	ldaa	page
+	cmpa	#PAGE_FUNC
+	beq	ff_func
+	ldaa	INMODE
+	cmpa	#1
+	bne	ff_end
+	ldx	#fld_tab
+	clr	idx
+ff_lp:	ldaa	3,x
+	cmpa	CURPAR
+	bne	ff_nx
+	ldaa	4,x
+	cmpa	#$FF
+	beq	ff_sub
+	cmpa	SELOP
+	bne	ff_nx
+ff_sub:	ldab	5,x
+	beq	ff_hit
+	pshx
+	ldx	#FWRAM
+	abx
+	ldaa	0,x
+	pulx
+	cmpa	6,x
+	bne	ff_nx
+ff_hit:	ldaa	idx
+	staa	fwfld
+	bra	ff_end
+ff_nx:	ldab	#12
+	abx
+	inc	idx
+	ldaa	idx
+	tst	pitchview
+	beq	ff_lfo
+	cmpa	#BLOCKB
+	bne	ff_pend
+	ldx	#pitchfields
+	bra	ff_lp
+ff_pend:
+	cmpa	#NPITCH
+	bne	ff_lp
+	bra	ff_end
+ff_lfo:
+	cmpa	#NFIELD
+	bne	ff_lp
+	bra	ff_end
+ff_func:
+	ldaa	INMODE
+	cmpa	#PAGE_FUNC
+	bne	ff_end
+	ldaa	UISEL
+	cmpa	#UI_FUNC
+	bne	ff_end
+	ldx	#funfields
+	clr	idx
+	ldaa	CURFUN
+ff_fl:	cmpa	3,x
+	beq	ff_hit
+	ldab	#12
+	abx
+	inc	idx
+	ldab	idx
+	cmpb	#NFUNFIELD
+	bne	ff_fl
+ff_end:	tst	want
+	bne	ff_ret
+	ldaa	fwfld
+	cmpa	#$FF
+	beq	ff_ret
+	staa	target
+ff_ret:	rts
+
+; inject: one step a frame. A tap holds a switch for 3 frames and leaves
+; it up for 3; between taps the firmware's state is read again and the
+; next button chosen: EDIT until in edit mode, OP SELECT until the right
+; operator, the parameter's button until it (and its sub-parameter) is
+; selected, then YES / NO for the pending steps.
+inject:
+	ldaa	injt
+	beq	ij_go
+	deca
+	staa	injt
+	cmpa	#3
+	bne	ij_end
+	ldaa	injsw			; release
+	staa	SWIO
+ij_end:	rts
+ij_go:	tst	want
+	beq	ij_end
+	ldaa	tries			; never press on forever
+	cmpa	#60
+	bcc	ij_done
+	ldab	target
+	cmpb	#$FF
+	beq	ij_done
+	ldaa	page
+	cmpa	#PAGE_FUNC
+	beq	ij_func
+	ldaa	INMODE
+	cmpa	#1
+	beq	ij_ed
+	ldaa	#SW_EDIT
+	bra	press
+ij_ed:	jsr	fldptr
+	ldaa	4,x			; operator
+	cmpa	#$FF
+	beq	ij_par
+	cmpa	SELOP
+	beq	ij_par
+	ldaa	#SW_OPSEL
+	bra	press
+ij_par:	ldaa	3,x			; button
+	cmpa	CURPAR
+	bne	press
+	ldab	5,x			; sub-parameter
+	beq	ij_val
+	pshx
+	ldx	#FWRAM
+	abx
+	ldab	0,x
+	pulx
+	cmpb	6,x
+	bne	press			; (A = button)
+	bra	ij_val
+ij_func:
+	ldaa	INMODE
+	cmpa	#PAGE_FUNC
+	bne	ij_fnkey
+	ldaa	UISEL
+	cmpa	#UI_FUNC
+	bne	ij_fnkey
+	jsr	fldptr
+	ldaa	3,x
+	cmpa	CURFUN
+	bne	press
+	bra	ij_val
+ij_fnkey:
+	ldaa	#SW_FUNC
+	bra	press
+ij_val:	ldaa	pend
+	beq	ij_done
+	bmi	ij_no
+	deca
+	staa	pend
+	ldaa	#SW_YES
+	bra	press
+ij_no:	inca
+	staa	pend
+	ldaa	#SW_NO
+	bra	press
+ij_done:
+	clr	want
+	rts
+press:	staa	injsw
+	oraa	#$80
+	staa	SWIO
+	ldaa	#6
+	staa	injt
+	inc	tries
+	rts
+
+; -------------------------------------------------------- Function page
+FUNC_COL equ	23			; room for the 16-character portamento label
+
+func_draw:
+	ldaa	#A_VAL
+	staa	attr
+	ldx	#pos(5,FUNC_COL)
+	stx	dst
+	ldx	#s_poly
+	tst	MONOPOL
+	beq	fu_mode
+	ldx	#s_mono
+fu_mode:
+	jsr	puts
+	ldx	#pos(7,FUNC_COL)
+	stx	dst
+	ldaa	BENDRNG
+	tst	BENDSTEP
+	beq	fu_range
+	ldaa	#12			; firmware uses the full range for stepped bend
+fu_range:
+	jsr	put2
+	ldx	#pos(9,FUNC_COL)
+	stx	dst
+	ldaa	BENDSTEP
+	jsr	put2
+	ldx	#pos(11,FUNC_COL)
+	stx	dst
+	ldab	MONOPOL
+	aslb
+	addb	PORTMODE
+	aslb
+	ldx	#porta_names
+	abx
+	ldx	0,x
+	ldaa	#16
+	staa	cnt
+	jsr	putn
+	ldx	#pos(13,FUNC_COL)
+	stx	dst
+	ldaa	GLISS
+	jsr	put_onoff
+	ldx	#pos(15,FUNC_COL)
+	stx	dst
+	ldaa	PORTIME
+	jsr	put2
+	jmp	ev_cur
+
+; Same record layout as fld_tab; the unused operator/sub-parameter slots
+; are skipped by Function selection.
+NFUNFIELD equ	6
+funfields:
+	fdb	pos(5,FUNC_COL)
+	fcb	4,1,$FF,0,0,0,0,1,0,0	; F2 Poly/Mono
+	fdb	pos(7,FUNC_COL)
+	fcb	2,2,$FF,0,0,0,0,2,1,1	; F3 pitch bend range
+	fdb	pos(9,FUNC_COL)
+	fcb	2,3,$FF,0,0,0,1,3,2,2	; F4 pitch bend step
+	fdb	pos(11,FUNC_COL)
+	fcb	16,4,$FF,0,0,0,2,4,3,3	; F5 portamento mode
+	fdb	pos(13,FUNC_COL)
+	fcb	3,5,$FF,0,0,0,3,5,4,4	; F6 glissando
+	fdb	pos(15,FUNC_COL)
+	fcb	2,6,$FF,0,0,0,4,5,5,5	; F7 portamento time
+
+; ------------------------------------------------------------ Edit page
+edit_draw:
+	ldx	#ev_edit
+	bsr	edit_values
+	ldx	#ev_lfo
+	tst	pitchview
+	beq	ev_block
+	ldx	#ev_pitch
+ev_block:
+	bsr	edit_values
+	bra	ev_cur
+edit_values:
+ev_lp:	ldd	0,x
+	bne	ev_go
+	rts
+ev_go:	std	dst
+	ldaa	3,x
+	staa	arg
+	ldab	2,x
+	stx	eptr
+	ldaa	#A_VAL
+	staa	attr
+	aslb
+	ldx	#fmt_tab
+	abx
+	ldx	0,x
+	jsr	0,x
+	ldx	eptr
+	inx
+	inx
+	inx
+	inx
+	bra	ev_lp
+	; cursors: the firmware's, then where the editor is heading
+ev_cur:	ldab	fwfld
+	cmpb	#$FF
+	beq	ev_tgt
+	ldaa	#A_CUR
+	bsr	hilite
+ev_tgt:	tst	want
+	beq	ev_hlp
+	ldab	target
+	cmpb	fwfld
+	beq	ev_hlp
+	cmpb	#$FF
+	beq	ev_hlp
+	ldaa	#A_TGT
+	bsr	hilite
+ev_hlp:	ldaa	page
+	cmpa	#PAGE_FUNC
+	beq	ev_end
+	jmp	help
+ev_end:	rts
+
+; hilite: A = attribute for field B's cells
+hilite:
+	staa	attr
+	jsr	fldptr
+	ldaa	2,x
+	staa	cnt
+	ldx	0,x
+hi_lp:	ldaa	attr
+	staa	1,x
+	inx
+	inx
+	dec	cnt
+	bne	hi_lp
+	rts
+
+; value formats (gen_ed_edit.py F_*): arg = edit buffer offset, or the
+; operator for f_opon
+fmt_tab:
+	fdb	f_d2, f_d1, f_det, f_note, f_onoff, f_wave, f_freq, f_name
+	fdb	f_opon, f_alg, f_mode
+
+getv:	ldx	#EDBUF
+	ldab	arg
+	abx
+	ldaa	0,x
+	rts
+
+f_d2:	jsr	getv
+	jmp	put2
+
+f_d1:	jsr	getv
+	adda	#'0'
+	jmp	putc
+
+f_alg:	jsr	getv
+	inca
+	jmp	put2
+
+f_det:	jsr	getv			; 0-14 = -7..+7
+	suba	#7
+	bne	fd_sg
+	ldaa	#' '
+	jsr	putc
+	ldaa	#'0'
+	jmp	putc
+fd_sg:	bpl	fd_p
+	nega
+	psha
+	ldaa	#'-'
+	bra	fd_o
+fd_p:	psha
+	ldaa	#'+'
+fd_o:	jsr	putc
+	pula
+	adda	#'0'
+	jmp	putc
+
+f_note:	jsr	getv			; 0-48 = C1-C5
+	clrb
+fn_lp:	cmpa	#12
+	bcs	fn_d
+	suba	#12
+	incb
+	bra	fn_lp
+fn_d:	stab	tmp
+	asla
+	tab
+	ldx	#notenm
+	abx
+	ldaa	#2
+	staa	cnt
+	jsr	putn
+	ldaa	tmp
+	adda	#'1'
+	jmp	putc
+
+f_onoff:
+	jsr	getv
+put_onoff:
+	ldx	#s_on
+	tsta
+	bne	put3
+	ldx	#s_off
+put3:
+	ldaa	#3
+	staa	cnt
+	jmp	putn
+
+f_mode:	jsr	getv
+	ldx	#s_fix
+	tsta
+	bne	put3
+	ldx	#s_rat
+	bra	put3
+
+f_wave:	jsr	getv
+	cmpa	#5
+	bls	fw_ok
+	ldaa	#6			; out of range: blank
+fw_ok:	ldab	#6
+	mul
+	ldx	#wavenm
+	abx
+	ldaa	#6
+	staa	cnt
+	jmp	putn
+
+f_name:	ldaa	#10
+	staa	cnt
+	jsr	getv			; X -> first character
+	stx	src
+fm_lp:	ldx	src
+	ldaa	0,x
+	inx
+	stx	src
+	cmpa	#$20			; only printable ASCII
+	bcs	fm_sp
+	cmpa	#$7F
+	bcs	fm_put
+fm_sp:	ldaa	#' '
+fm_put:	jsr	putc
+	dec	cnt
+	bne	fm_lp
+	rts
+
+; operator title "OPn", coloured by its on/off bit
+f_opon:	ldaa	OPSTAT
+	ldab	arg
+	beq	fo_bit
+fo_sh:	lsra
+	decb
+	bne	fo_sh
+fo_bit:	ldab	#A_OPOFF
+	lsra
+	bcc	fo_at
+	ldab	#A_OPON
+fo_at:	stab	attr
+	ldaa	#'O'
+	jsr	putc
+	ldaa	#'P'
+	jsr	putc
+	ldaa	#'6'
+	suba	arg
+	jmp	putc
+
+; frequency, 5 cells; arg = the operator's mode byte (coarse, fine after)
+;   ratio: coarse 0 = 0.50, else coarse; times 1 + fine / 100: " 0.50" to
+;          "61.69"
+;   fixed: 10 ** (coarse & 3) * 10 ** (fine / 100) Hz: "1.000" to "9772."
+f_freq:	jsr	getv
+	ldab	2,x			; fine
+	cmpb	#99
+	bls	fq_f
+	ldab	#99
+fq_f:	stab	tmp
+	ldaa	1,x			; coarse
+	staa	tmp+1
+	tst	0,x
+	bne	fq_fix
+	addb	#100
+	tsta
+	bne	fq_mul
+	lsrb				; coarse 0: (100 + fine) / 2
+	clra
+	bra	fq_rat
+fq_mul:	mul				; coarse * (100 + fine)
+fq_rat:	std	v16
+	ldaa	#2
+	staa	dpos
+	staa	supz
+	bra	fq_out
+fq_fix:	aslb
+	ldx	#fixtab
+	abx
+	ldd	0,x
+	std	v16
+	ldaa	tmp+1
+	anda	#3
+	inca
+	staa	dpos
+	clr	supz
+fq_out:	jsr	dec4
+	clr	idx
+fq_lp:	ldaa	idx
+	cmpa	dpos
+	bne	fq_c
+	ldaa	#'.'
+	jsr	putc
+fq_c:	ldaa	idx
+	cmpa	#4
+	beq	fq_end
+	ldx	#dig
+	ldab	idx
+	abx
+	ldaa	0,x
+	tst	idx
+	bne	fq_p
+	tst	supz
+	beq	fq_p
+	cmpa	#'0'
+	bne	fq_p
+	ldaa	#' '
+fq_p:	jsr	putc
+	inc	idx
+	bra	fq_lp
+fq_end:	rts
+
+; dec4: v16 (0-9999) -> dig[0-3], ASCII
+dec4:	ldx	#dig
+	ldd	#1000
+	bsr	dgt
+	ldd	#100
+	bsr	dgt
+	ldd	#10
+	bsr	dgt
+	ldaa	v16+1
+	adda	#'0'
+	staa	0,x
+	rts
+dgt:	std	pw
+	ldaa	#'0'
+	staa	0,x
+	ldd	v16
+dg_lp:	subd	pw
+	bcs	dg_e
+	inc	0,x
+	bra	dg_lp
+dg_e:	addd	pw
+	std	v16
+	inx
+	rts
+
+; help line (row 24): the firmware's mode, or the edit button selected,
+; e.g. "E21 EG Rate     3 OP2"
+help:
+	ldx	#pos(24,1)
+	stx	dst
+	ldaa	#A_HELP
+	staa	attr
+	ldaa	INMODE
+	cmpa	#1
+	beq	hl_ed
+	ldx	#s_play
+	tsta
+	beq	hl_s
+	ldx	#s_func
+hl_s:	jsr	puts
+	jmp	hl_pad
+hl_ed:	ldaa	#'E'
+	jsr	putc
+	ldaa	CURPAR
+	anda	#31
+	inca
+	jsr	put2
+	ldaa	#' '
+	jsr	putc
+	ldab	CURPAR
+	andb	#31
+	ldx	#bflags
+	abx
+	ldaa	0,x
+	staa	hf
+	bita	#8			; E17: mode (operator) or sync (voice)
+	beq	hl_nm
+	clr	hf
+	tst	FW_OSC
+	bne	hl_syn
+	ldaa	#1
+	staa	hf
+	bra	hl_nm
+hl_syn:	ldab	#32
+hl_nm:	ldaa	#12
+	mul
+	addd	#names
+	std	tmp
+	ldx	tmp
+	ldaa	#12
+	staa	cnt
+	jsr	putn
+	ldaa	hf
+	bita	#2			; 1-4
+	beq	hl_lr
+	ldaa	#' '
+	jsr	putc
+	ldaa	FW_EG
+	anda	#3
+	adda	#'1'
+	jsr	putc
+	bra	hl_op
+hl_lr:	bita	#4			; left / right
+	beq	hl_op
+	ldaa	#' '
+	jsr	putc
+	ldaa	#'L'
+	tst	FW_KBD
+	beq	hl_l
+	ldaa	#'R'
+hl_l:	jsr	putc
+hl_op:	ldaa	hf
+	bita	#1			; operator
+	beq	hl_pad
+	ldx	#s_op
+	jsr	puts
+	ldaa	#'6'
+	suba	SELOP
+	jsr	putc
+hl_pad:	ldx	dst			; blank the rest of the old text
+	cpx	#pos(24,28)
+	bcc	hl_end
+	ldaa	#' '
+	jsr	putc
+	bra	hl_pad
+hl_end:	rts
+
+; ------------------------------------------------------ directory names
+; Three columns of 16: voices 1-32 from internal memory, 33-48 (the
+; cartridge) empty for now. The current voice is highlighted.
+dir_names:
+	ldab	#$FF			; current voice, if it is internal
+	tst	CRTINT
+	bne	dn_cur
+	ldab	PATCHNO
+dn_cur:	stab	cur
+	ldx	#VOICES+118
+	stx	src
+	ldx	#pos(3,1)
+	stx	dst
+	ldaa	#1
+	staa	num
+	clr	vno
+
+dn_voice:
+	; number: two BCD digits
+	ldab	#A_NUM
+	ldaa	vno
+	cmpa	cur
+	bne	dn_n1
+	ldab	#A_CURN
+dn_n1:	ldx	dst
+	ldaa	num
+	lsra
+	lsra
+	lsra
+	lsra
+	adda	#'0'
+	std	0,x
+	ldaa	num
+	anda	#$0F
+	adda	#'0'
+	std	2,x
+	; name: 10 characters
+	ldab	#A_NAME
+	ldaa	vno
+	cmpa	cur
+	bne	dn_a1
+	ldab	#A_CURV
+dn_a1:	cmpa	#32
+	bcs	dn_a2
+	ldab	#A_EMPTY
+dn_a2:	stab	attr
+	inx
+	inx
+	inx
+	inx
+	stx	lim			; lim = where the next character goes
+	ldaa	#10
+	staa	cnt
+dn_ch:	ldaa	#'-'
+	ldab	vno
+	cmpb	#32
+	bcc	dn_put			; cartridge: dashes
+	ldx	src
+	ldaa	0,x
+	inx
+	stx	src
+	cmpa	#$20			; only printable ASCII
+	bcs	dn_sp
+	cmpa	#$7F
+	bcs	dn_put
+dn_sp:	ldaa	#' '
+dn_put:	ldab	attr
+	ldx	lim
+	std	0,x
+	inx
+	inx
+	stx	lim
+	dec	cnt
+	bne	dn_ch
+
+	; next voice
+	ldd	src
+	addd	#128-10
+	std	src
+	ldd	dst
+	addd	#80			; next row
+	std	dst
+	ldaa	num
+	adda	#1
+	daa
+	staa	num
+	inc	vno
+	ldaa	vno
+	cmpa	#16
+	bne	dn_c3
+	ldx	#pos(3,14)
+	stx	dst
+dn_c3:	cmpa	#32
+	bne	dn_c4
+	ldx	#pos(3,27)
+	stx	dst
+dn_c4:	cmpa	#48
+	beq	dn_end
+	jmp	dn_voice
+dn_end:	rts
+
+; ------------------------------------------------------- MIDI channel
+midi_ch:
+	ldaa	MIDICH
+	anda	#$0F
+	inca				; 1-16
+	ldab	#'0'
+	cmpa	#10
+	bcs	mc_1
+	suba	#10
+	ldab	#'1'
+mc_1:	adda	#'0'
+	psha
+	tba
+	ldab	#A_BAR
+	std	pos(2,37)
+	pula
+	std	pos(2,38)
+	rts
+
+; ------------------------------------------- keyboard owner, LED digits
+kbdmode:
+	ldx	#pos(1,1)
+	stx	dst
+	ldaa	#A_TOP
+	staa	attr
+	ldx	#s_panel
+	ldaa	STAT
+	bita	#4
+	beq	km_s
+	ldx	#s_edtr
+km_s:	jmp	puts
+
+leds:
+	ldaa	LEDL
+	bsr	seg2ch
+	ldab	#A_TOP
+	std	pos(0,36)
+	ldaa	LEDR
+	bsr	seg2ch
+	ldab	#A_TOP
+	std	pos(0,37)
+	rts
+
+; A = LED segments (active low) -> A = '0'-'9', ' ' when dark, '-' else
+seg2ch:
+	coma
+	anda	#$7F			; ignore the decimal point
+	ldx	#segtab
+sg_lp:	ldab	0,x
+	cmpb	#$FF			; end of table
+	beq	sg_bad
+	cmpa	0,x
+	beq	sg_hit
+	inx
+	inx
+	bra	sg_lp
+sg_bad:	ldaa	#'-'
+	rts
+sg_hit:	ldaa	1,x
+	rts
+
+; (segments, char) pairs. The v1.8 firmware's table (TABLE_LED_SEGMENT_
+; MAPPING) draws 9 without the bottom segment ($67); $6F and the tailed
+; 6/7 shapes are kept too in case another ROM draws them that way.
+segtab:	fcb	$3F,'0', $06,'1', $5B,'2', $4F,'3', $66,'4'
+	fcb	$6D,'5', $7D,'6', $7C,'6', $07,'7', $27,'7'
+	fcb	$7F,'8', $67,'9', $6F,'9', $00,' '
+	fcb	$FF
+
+; ---------------------------------------------------------------- texts
+s_on:	fcc	"on "
+s_off:	fcc	"off"
+s_rat:	fcc	"Rat"
+s_fix:	fcc	"Fix"
+notenm:	fcc	"C C#D D#E F F#G G#A A#B "
+wavenm:	fcc	"Tri   SawDn SawUp Square Sine  S/Hold      "
+s_play:	fcc	"Play mode"
+	fcb	0
+s_func:	fcc	"Function mode"
+	fcb	0
+s_poly:	fcc	"Poly"
+	fcb	0
+s_mono:	fcc	"Mono"
+	fcb	0
+porta_names:
+	fdb	s_retain,s_follow,s_fingered,s_fulltime
+s_retain:
+	fcc	"SUS-KEY P RETAIN"
+s_follow:
+	fcc	"SUS-KEY P FOLLOW"
+s_fingered:
+	fcc	"FINGERED PORTA  "
+s_fulltime:
+	fcc	"FULL TIME PORTA "
+s_op:	fcc	" OP"
+	fcb	0
+s_panel:
+	fcc	"Panel "
+	fcb	0
+s_edtr:	fcc	"Editor"
+	fcb	0
+
+t_common:
+	fdb	pos(0,1)
+	fcb	A_TOP
+	fcc	"DX7"
+	fcb	0
+	fdb	pos(0,30)
+	fcb	A_TOP
+	fcc	"Voice"
+	fcb	0
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"F10 Panel/Editor  F1 Page"
+	fcb	0
+	fdb	pos(25,29)
+	fcb	A_CRED
+	fcc	"Tab Func"
+	fcb	0
+	fdb	0
+
+t_dir:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"Directory           "
+	fcb	0
+	fdb	pos(2,20)
+	fcb	A_BAR
+	fcc	"         Midi Ch=   "
+	fcb	0
+	fdb	pos(20,1)
+	fcb	A_HELP
+	fcc	"1-8 Q-I A-K Z-,   buttons 1-32"
+	fcb	0
+	fdb	pos(21,1)
+	fcb	A_HELP
+	fcc	"- =  NO / YES     [ ]  DATA ENTRY"
+	fcb	0
+	fdb	pos(22,1)
+	fcb	A_HELP
+	fcc	"F1 STORE    F2/F3 PROTECT INT/CRT"
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"F4 OP SELECT  F5 EDIT  F8 FUNCTION"
+	fcb	0
+	fdb	pos(24,1)
+	fcb	A_HELP
+	fcc	"F6/F7 MEMORY INT/CRT"
+	fcb	0
+	fdb	0
+
+t_edhd:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"Voice Edit          "
+	fcb	0
+	fdb	pos(2,20)
+	fcb	A_BAR
+	fcc	"         Midi Ch=   "
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
+	fcb	0
+	fdb	pos(24,29)
+	fcb	A_HELP
+	fcc	"F2 LFO/PEG"
+	fcb	0
+	fdb	0
+
+t_func:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"Function           "
+	fcb	0
+	fdb	pos(2,20)
+	fcb	A_BAR
+	fcc	"         Midi Ch=   "
+	fcb	0
+	fdb	pos(5,2)
+	fcb	A_LBL
+	fcc	"F2 Poly/Mono"
+	fcb	0
+	fdb	pos(7,2)
+	fcb	A_LBL
+	fcc	"F3 Pitch Bend Range"
+	fcb	0
+	fdb	pos(9,2)
+	fcb	A_LBL
+	fcc	"F4 Pitch Bend Step"
+	fcb	0
+	fdb	pos(11,2)
+	fcb	A_LBL
+	fcc	"F5 Portamento Mode"
+	fcb	0
+	fdb	pos(13,2)
+	fcb	A_LBL
+	fcc	"F6 Glissando"
+	fcb	0
+	fdb	pos(15,2)
+	fcb	A_LBL
+	fcc	"F7 Portamento Time"
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
+	fcb	0
+	fdb	0
+
+t_nofw:
+	fdb	pos(9,2)
+	fcb	A_HEAD
+	fcc	"No firmware loaded."
+	fcb	0
+	fdb	pos(11,2)
+	fcb	A_HEAD
+	fcc	"Put boot0.rom (DX7 v1.8) and"
+	fcb	0
+	fdb	pos(12,2)
+	fcb	A_HEAD
+	fcc	"boot1.rom (sub-CPU) in games/DX7"
+	fcb	0
+	fdb	0
+
+	include	"edit_page.inc"
+
+; -------------------------------------------------------------- vectors
+	org	$FFEE
+	fdb	reset,reset,reset,reset,reset,reset,reset,reset,reset

@@ -1,0 +1,388 @@
+//============================================================================
+//
+//  DX7 for MiSTer
+//
+//  The Yamaha DX7 main board: Yamaha's own firmware (boot0.rom) on our
+//  HD6303 core, the sub-CPU's mask ROM (boot1.rom) on our HD6805 core
+//  with the keyboard/panel/A-D circuit, the LCD and LED displays on video,
+//  and MIDI in and out through the CPU's own serial port. Sound comes
+//  from the EGS playback model and the OPS operator chip.
+//
+//  Copyright (C) 2026 Elle Ball
+//  SPDX-License-Identifier: GPL-2.0-or-later
+//
+//  This program is free software; you can redistribute it and/or modify it
+//  under the terms of the GNU General Public License as published by the Free
+//  Software Foundation; either version 2 of the License, or (at your option)
+//  any later version.
+//
+//============================================================================
+
+module emu
+(
+	`include "sys/emu_ports.vh"
+);
+
+///////// Default values for ports not used in this core /////////
+
+assign ADC_BUS  = 'Z;
+assign USER_OUT = '1;
+assign {UART_RTS, UART_DTR} = 0;
+assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
+assign {SDRAM_DQ, SDRAM_A, SDRAM_BA, SDRAM_CLK, SDRAM_CKE, SDRAM_DQML, SDRAM_DQMH, SDRAM_nWE, SDRAM_nCAS, SDRAM_nRAS, SDRAM_nCS} = 'Z;
+assign {DDRAM_CLK, DDRAM_BURSTCNT, DDRAM_ADDR, DDRAM_DIN, DDRAM_BE, DDRAM_RD, DDRAM_WE} = '0;
+
+assign VGA_SL = 0;
+assign VGA_F1 = 0;
+assign VGA_SCALER  = 0;
+assign VGA_DISABLE = 0;
+assign HDMI_FREEZE = 0;
+assign HDMI_BLACKOUT = 0;
+assign HDMI_BOB_DEINT = 0;
+
+assign LED_DISK = 0;
+assign LED_POWER = 0;
+assign BUTTONS = 0;
+
+//////////////////////////////////////////////////////////////////
+
+// Files: games/DX7/boot0.rom = main CPU firmware (16 KB), boot1.rom =
+// sub-CPU mask ROM (2 KB); Main_MiSTer sends each at core load with
+// ioctl_index = N << 6. F1 plays a voice file into MIDI in (.syx as is,
+// .rom/.bin = raw 4096-byte cartridge dump wrapped as a bulk dump).
+`include "build_id.v"
+localparam CONF_STR = {
+	"DX7;UART31250,MIDI31250;",
+	"-;",
+	"F1,SYXROMBIN,Send Voices to MIDI In;",
+	"-;",
+	"O[10],User Port MIDI In,Off,On;",
+	"O[11],OPS test tone,Off,On;",
+	"-;",
+	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"O[16],Video,240p 15kHz,480p 31kHz;",
+	"-;",
+	"R[0],Reset;",
+	"v,0;",
+	"V,v",`BUILD_DATE
+};
+
+wire         clk_sys;   // 50 MHz
+wire         forced_scandoubler;
+wire   [1:0] buttons;
+wire [127:0] status;
+wire  [10:0] ps2_key;
+wire   [7:0] uart_mode;
+
+wire         ioctl_download;
+wire  [15:0] ioctl_index;
+wire         ioctl_wr;
+wire  [26:0] ioctl_addr;
+wire   [7:0] ioctl_dout;
+
+hps_io #(.CONF_STR(CONF_STR)) hps_io
+(
+	.clk_sys(clk_sys),
+	.HPS_BUS(HPS_BUS),
+	.EXT_BUS(),
+	.gamma_bus(),
+
+	.forced_scandoubler(forced_scandoubler),
+	.buttons(buttons),
+	.status(status),
+	.status_menumask(16'd0),
+	.ps2_key(ps2_key),
+
+	.ioctl_download(ioctl_download),
+	.ioctl_index(ioctl_index),
+	.ioctl_wr(ioctl_wr),
+	.ioctl_addr(ioctl_addr),
+	.ioctl_dout(ioctl_dout),
+	.ioctl_wait(1'b0),
+
+	.uart_mode(uart_mode)
+);
+
+wire [1:0] ar = status[122:121];
+assign VIDEO_ARX = (!ar) ? 12'd4 : (ar - 1'd1);
+assign VIDEO_ARY = (!ar) ? 12'd3 : 12'd0;
+
+///////////////////////   CLOCKS   ///////////////////////////////
+
+pll pll
+(
+	.refclk(CLK_50M),
+	.rst(0),
+	.outclk_0(clk_sys)
+);
+
+// Clock enables from 50 MHz. E = 9.4265 MHz / 8 = 1178312.5 Hz, by a
+// phase accumulator in half-Hz units (jitter of one clk, the CPU only sees
+// E cycles). Sub-CPU cycle = 1 MHz (4 MHz crystal / 4). The 250 kHz net
+// (500 kHz oscillator / 2) feeds the SCI clock (P22), the sub-CPU TIMER
+// and the A/D clock.
+reg  [26:0] e_acc = 0;
+reg         ce_e = 0;
+always @(posedge clk_sys) begin
+	if (e_acc >= 27'd97643375) begin
+		e_acc <= e_acc - 27'd97643375;
+		ce_e  <= 1'b1;
+	end else begin
+		e_acc <= e_acc + 27'd2356625;
+		ce_e  <= 1'b0;
+	end
+end
+
+// OPS clock = 9.4265 MHz / 2 = 4713250 Hz (one operator slot per pulse),
+// same accumulator scheme: 4 * 2356625 per clk, period 1e8.
+reg  [26:0] ops_acc = 0;
+reg         ce_ops = 0;
+always @(posedge clk_sys) begin
+	if (ops_acc >= 27'd90573500) begin
+		ops_acc <= ops_acc - 27'd90573500;
+		ce_ops  <= 1'b1;
+	end else begin
+		ops_acc <= ops_acc + 27'd9426500;
+		ce_ops  <= 1'b0;
+	end
+end
+
+reg [5:0] sub_div = 0;
+reg       ce_sub = 0;
+reg [6:0] n250_div = 0;
+reg       net250 = 0;
+always @(posedge clk_sys) begin
+	sub_div <= sub_div == 6'd49 ? 6'd0 : sub_div + 6'd1;
+	ce_sub  <= sub_div == 6'd0;
+	n250_div <= n250_div == 7'd99 ? 7'd0 : n250_div + 7'd1;
+	if (n250_div == 7'd0) net250 <= ~net250;
+end
+
+///////////////////////   ROMS AND RESET   ///////////////////////
+
+// boot0.rom (index 0x00) and boot1.rom (index 0x40) load into the CPU
+// ROMs; the machine stays in reset until the firmware is complete, and the
+// sub-CPU until its ROM is.
+wire boot_dl = ioctl_download && ioctl_index[5:0] == 6'd0 && !ioctl_index[7];
+wire boot_wr = boot_dl && ioctl_wr &&
+               ioctl_addr < (ioctl_index[6] ? 27'd2048 : 27'd16384);
+
+reg rom_ok = 0, sub_ok = 0, boot_dl_q = 0;
+reg [14:0] boot_n = 0;
+always @(posedge clk_sys) begin
+	boot_dl_q <= boot_dl;
+	if (boot_dl && !boot_dl_q) begin
+		boot_n <= 0;
+		if (ioctl_index[6]) sub_ok <= 0; else rom_ok <= 0;
+	end
+	if (boot_wr && ioctl_addr[14:0] >= boot_n) boot_n <= ioctl_addr[14:0] + 1'd1;
+	if (!boot_dl && boot_dl_q) begin
+		if (ioctl_index[6]) sub_ok <= boot_n == 15'd2048;
+		else                rom_ok <= boot_n == 15'd16384;
+	end
+end
+
+// Held 16 clk past every source, so both CPUs read their reset vectors
+// from a finished ROM (hd6805.sv wants 4+ clk after the load).
+wire reset_src = RESET | status[0] | buttons[1] | boot_dl | ~rom_ok;
+reg  [4:0] reset_cnt = 5'd31;
+always @(posedge clk_sys)
+	if (reset_src) reset_cnt <= 5'd31;
+	else if (reset_cnt) reset_cnt <= reset_cnt - 5'd1;
+wire reset = |reset_cnt;
+
+///////////////////////   MIDI   /////////////////////////////////
+
+// MIDI in: HPS UART (MidiLink), AND-merged with a MIDI receiver on
+// USER_IN[0] if enabled and with the OSD voice file player. MIDI out is
+// the CPU's SCI transmitter.
+wire syx_tx, syx_busy;
+wire midi_rx = UART_RXD & (status[10] ? USER_IN[0] : 1'b1) & (!syx_busy || syx_tx);
+wire midi_tx;
+assign UART_TXD = midi_tx;
+
+wire f1_dl = ioctl_download && ioctl_index[5:0] == 6'd1;
+
+syx_stream syx
+(
+	.clk(clk_sys), .reset(RESET | buttons[1]),
+	.dl(f1_dl), .raw(ioctl_index[7:6] != 2'd0),
+	.wr(f1_dl && ioctl_wr && ioctl_addr < 27'd16384),
+	.addr(ioctl_addr[13:0]), .data(ioctl_dout),
+	.tx(syx_tx), .busy(syx_busy)
+);
+
+///////////////////////   PANEL   ////////////////////////////////
+
+wire [47:0] sw_kbd, sw_ed;
+wire [47:0] sw = sw_kbd | sw_ed;
+wire  [7:0] slider;
+
+// F10 hands the PC keyboard to the on-screen editor and back.
+reg kbd_ed = 0;
+reg ps2_t;
+always @(posedge clk_sys) begin
+	ps2_t <= ps2_key[10];
+	if (ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h209)
+		kbd_ed <= ~kbd_ed;
+end
+
+dx7_panel_kbd panel
+(
+	.clk(clk_sys), .reset(reset), .ps2_key(ps2_key), .en(~kbd_ed),
+	.sw(sw_kbd), .slider(slider)
+);
+
+// A/D inputs: 0 data entry, 1 pitch bend (centre), 2 mod wheel, 3 foot,
+// 4 breath, 5 aftertouch, 6 battery (as sim/dx7_board.py)
+wire [7:0] adc [7];
+assign adc[0] = slider;
+assign adc[1] = 8'h80;
+assign adc[2] = 8'h00;
+assign adc[3] = 8'h00;
+assign adc[4] = 8'h00;
+assign adc[5] = 8'h00;
+assign adc[6] = 8'hA0;
+
+///////////////////////   MAIN BOARD   ///////////////////////////
+
+wire [6:0] lcd_dd_a, lcd_cursor_idx;
+wire [7:0] lcd_dd_q, led_l, led_r;
+wire [5:0] lcd_cg_a;
+wire [4:0] lcd_cg_q;
+wire [12:0] ed_a;                      // editor's RAM read port
+wire  [7:0] ed_q;
+wire       lcd_on, lcd_cursor, lcd_blink;
+wire       egs_we, ops_we;
+wire [7:0] snd_a, snd_d;
+
+dx7_main board
+(
+	.clk(clk_sys), .reset(reset), .sub_ok(sub_ok),
+	.ce_e(ce_e), .ce_sub(ce_sub), .net250(net250),
+
+	.rom_we(boot_wr), .rom_sel(ioctl_index[6]),
+	.rom_a(ioctl_addr[13:0]), .rom_d(ioctl_dout),
+
+	.kbd_brk({61{1'b1}}), .kbd_mk(61'd0), .sw(sw), .adc(adc),
+	.pedal_n(2'b11),
+
+	.midi_in(midi_rx), .midi_out(midi_tx),
+
+	.lcd_dd_a(lcd_dd_a), .lcd_dd_q(lcd_dd_q),
+	.lcd_cg_a(lcd_cg_a), .lcd_cg_q(lcd_cg_q),
+	.lcd_on(lcd_on), .lcd_cursor(lcd_cursor), .lcd_blink(lcd_blink),
+	.lcd_cursor_idx(lcd_cursor_idx),
+	.led_r(led_r), .led_l(led_l),
+	.ed_a(ed_a), .ed_q(ed_q),
+
+	.egs_we(egs_we), .ops_we(ops_we), .snd_a(snd_a), .snd_d(snd_d), .volume(),
+	.dbg_pc()
+);
+
+///////////////////////   SOUND   ////////////////////////////////
+
+// The test tone overrides EGS playback with six 440 Hz operators on
+// voice 1, using the current patch's algorithm.
+wire  [6:0] ops_slot;
+wire signed [15:0] ops_sample;
+wire [13:0] egs_f;
+wire [11:0] egs_ec;
+wire        egs_kon;
+wire        test_tone = status[11];
+wire        tone_slot = ops_slot[3:0] == 4'd0;
+
+dx7_egs egs
+(
+	.clk(clk_sys), .reset(reset), .ce(ce_ops),
+	.we(egs_we), .addr(snd_a), .data(snd_d), .slot(ops_slot),
+	.f(egs_f), .ec(egs_ec), .kon(egs_kon)
+);
+
+dx7_ops ops
+(
+	.clk(clk_sys), .reset(reset), .ce(ce_ops),
+	.we(ops_we), .ds(snd_a[0]), .d(snd_d),
+	.slot(ops_slot),
+	.f(test_tone ? 14'd9419 : egs_f),
+	.ec(test_tone ? (tone_slot ? 12'd3600 : 12'd0) : egs_ec),
+	.kon(!test_tone && egs_kon),
+	.da(), .sf(), .da_voice(), .da_stb(),
+	.sample(ops_sample), .sample_stb()
+);
+
+assign AUDIO_L   = ops_sample;
+assign AUDIO_R   = ops_sample;
+assign AUDIO_S   = 1;
+assign AUDIO_MIX = 0;
+
+///////////////////////   EDITOR   ///////////////////////////////
+
+// The on-screen editor (docs/UI_EDITOR_PLAN.md): a second HD6303 with our
+// own program reads the DX7's RAM and draws the screen. It runs at clk/4
+// (12.5 MHz E) and does not wait for the firmware, so it can say when
+// that is missing.
+reg  [1:0] ed_div = 0;
+reg        ce_ed = 0;
+always @(posedge clk_sys) begin
+	ed_div <= ed_div + 1'd1;
+	ce_ed  <= ed_div == 2'd0;
+end
+
+reg [4:0] ed_reset_cnt = 5'd31;
+always @(posedge clk_sys)
+	if (RESET | status[0] | buttons[1]) ed_reset_cnt <= 5'd31;
+	else if (ed_reset_cnt) ed_reset_cnt <= ed_reset_cnt - 5'd1;
+
+wire  [7:0] scr_ch, scr_at;
+wire [10:0] scr_a;
+wire  [3:0] border;
+wire        vblank;
+
+dx7_editor editor
+(
+	.clk(clk_sys), .reset(|ed_reset_cnt), .ce(ce_ed),
+	.dx_a(ed_a), .dx_q(ed_q),
+	.vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
+	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed),
+	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border)
+);
+
+///////////////////////   VIDEO   ////////////////////////////////
+
+wire ce_pix, hs, vs, de;
+wire [7:0] r, g, b;
+
+dx7_video video
+(
+	.clk(clk_sys), .ce_pix(ce_pix), .hs(hs), .vs(vs), .de(de),
+	.r(r), .g(g), .b(b), .vblank(vblank),
+	// 240p by default; MiSTer.ini forced_scandoubler=1 means "always
+	// 31 kHz", so it keeps 480p.
+	.tv15k(~status[16] & ~forced_scandoubler),
+	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
+	.dd_a(lcd_dd_a), .dd_q(lcd_dd_q), .cg_a(lcd_cg_a), .cg_q(lcd_cg_q),
+	.lcd_on(lcd_on), .lcd_cursor(lcd_cursor), .lcd_blink(lcd_blink),
+	.lcd_cursor_idx(lcd_cursor_idx)
+);
+
+assign CLK_VIDEO = clk_sys;
+assign CE_PIXEL  = ce_pix;
+assign VGA_DE    = de;
+assign VGA_HS    = hs;
+assign VGA_VS    = vs;
+assign VGA_R     = r;
+assign VGA_G     = g;
+assign VGA_B     = b;
+
+// LED: MIDI in activity
+reg [21:0] led_t;
+reg        rx_q;
+always @(posedge clk_sys) begin
+	rx_q <= midi_rx;
+	if (rx_q && !midi_rx) led_t <= '1;
+	else if (led_t) led_t <= led_t - 1'd1;
+end
+assign LED_USER = |led_t;
+
+endmodule

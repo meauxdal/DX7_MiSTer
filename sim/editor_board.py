@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Elle Ball
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+"""The on-screen editor's program (sw/editor.asm, sim/out/editor.bin) on
+the HD6303 model, next to the DX7 board model (sim/dx7_board.py) running
+the real firmware: the editor reads the firmware's RAM and presses its
+panel switches, as rtl/board/dx7_editor.sv wires it. PC keys go to the
+editor; the script prints the firmware's edit state and the screen as
+text after each step, and can save the DX7's RAM for sim/tb_video.sv.
+
+The editor CPU runs slower than on the FPGA (EDRATIO E cycles per main E
+cycle instead of about 10.6); that is enough for its per-frame work and
+keeps the run time down. Frames are 1/60 s of firmware time.
+
+Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
+       [--steps "F1 RIGHT ..."] [--ram out.hex]
+Keys: F1 F2 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
+"""
+
+import argparse
+import os
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from dx7_board import Board, E_HZ  # noqa: E402
+from hd6303 import HD6303  # noqa: E402
+
+EDRATIO = 2
+FRAME = E_HZ / 60
+# DEC / INC are the Home / Delete keys (-1 / +1)
+KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "TAB": (0x0D, 0),
+        "UP": (0x75, 1), "DOWN": (0x72, 1),
+        "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "DEC": (0x6C, 1),
+        "INC": (0x71, 1), "PGUP": (0x7D, 1), "PGDN": (0x7A, 1),
+        "MINUS": (0x4E, 0), "EQ": (0x55, 0)}
+
+
+class Editor:
+    def __init__(self, board, rom):
+        assert len(rom) == 8192
+        self.b = board
+        self.rom = rom
+        self.wrk = bytearray(2048)
+        self.scr = bytearray(4096)
+        self.kev = None            # (code, flags) waiting
+        self.taps = []             # (main cycle, switch, pressed)
+        self.cpu = HD6303(self.read, self.write)
+
+    def vblank(self):
+        return (self.b.cpu.cycles % FRAME) < FRAME * 0.07
+
+    def read(self, a):
+        if a >= 0xE000:
+            return self.rom[a - 0xE000]
+        if 0x0800 <= a < 0x1000:
+            return self.wrk[a - 0x0800]
+        if 0x1000 <= a < 0x2800:
+            return self.b.ram[a - 0x1000]
+        if 0x3000 <= a < 0x3080:
+            return self.b.cpu.ram[a - 0x3000]
+        if 0x4000 <= a < 0x5000:
+            return self.scr[a - 0x4000]
+        if a == 0x5000:
+            return int(self.vblank()) | 2 | 4
+        if a == 0x5001:
+            return self.b.leds[1]
+        if a == 0x5002:
+            return self.b.leds[0]
+        if a == 0x5003:
+            return self.kev[0] if self.kev else 0
+        if a == 0x5004:
+            return (0x80 | self.kev[1]) if self.kev else 0
+        return 0xFF
+
+    def write(self, a, v):
+        if 0x0800 <= a < 0x1000:
+            self.wrk[a - 0x0800] = v
+        elif 0x4000 <= a < 0x5000:
+            self.scr[a - 0x4000] = v
+        elif a == 0x5004:
+            self.kev = None
+        elif a == 0x5006:
+            n = v & 0x3F
+            if n < 48:
+                bit = 1 << (n % 8)
+                p = self.b.sub.panel
+                p[n // 8] = (p[n // 8] | bit) if v & 0x80 else \
+                    (p[n // 8] & ~bit)
+                self.taps.append((self.b.cpu.cycles, n, v >> 7))
+
+    def text(self):
+        rows = []
+        for r in range(26):
+            s = ""
+            for c in range(40):
+                ch = self.scr[(r * 40 + c) * 2]
+                s += chr(ch) if 0x20 <= ch < 0x7F else " "
+            rows.append(s.rstrip())
+        return "\n".join(rows)
+
+    def attr_at(self, r, c):
+        return self.scr[(r * 40 + c) * 2 + 1]
+
+
+def run(b, ed, secs, keys=()):
+    """Run both CPUs for secs; keys = [(time offset, code, ext)] taps."""
+    end = b.cpu.cycles + int(secs * E_HZ)
+    events = []
+    for t, code, ext in keys:
+        c0 = b.cpu.cycles + int(t * E_HZ)
+        events += [(c0, code, ext | 2), (c0 + int(0.08 * E_HZ), code, ext)]
+    events.sort()
+    while b.cpu.cycles < end:
+        if events and b.cpu.cycles >= events[0][0] and ed.kev is None:
+            _, code, fl = events.pop(0)
+            ed.kev = (code, fl)
+        b.run(1)
+        while ed.cpu.cycles < b.cpu.cycles * EDRATIO:
+            ed.cpu.step()
+            ed.cpu.trace.clear()
+
+
+def state(b):
+    r = b.ram
+    ir = b.cpu.ram
+    return ("mode %d par E%d op OP%d kbd %02X eg %d osc %d" % (
+        r[0x10A1], r[0x10A3] + 1, 6 - r[0x109F], ir[0x14], ir[0x15],
+        ir[0x16]))
+
+
+def main():
+    here = os.path.dirname(os.path.abspath(__file__))
+    ap = argparse.ArgumentParser()
+    ap.add_argument("firmware")
+    ap.add_argument("--sub", default=os.path.join(
+        here, "..", "rom", "dx7", "hd6805s1p-a33.ic13"))
+    ap.add_argument("--bank", default=os.path.join(
+        here, "..", "rom", "DX7-ROM1A.syx"))
+    ap.add_argument("--editor", default=os.path.join(
+        here, "out", "editor.bin"))
+    ap.add_argument("--boot", type=float, default=1.5)
+    ap.add_argument("--steps", default="")
+    ap.add_argument("--ram", help="write the DX7 RAM + on-chip RAM (hex)")
+    args = ap.parse_args()
+
+    b = Board(open(args.firmware, "rb").read(), open(args.sub, "rb").read())
+    syx = open(args.bank, "rb").read()
+    b.ram[0:4096] = syx[6:6 + 4096]
+    ed = Editor(b, open(args.editor, "rb").read())
+    run(b, ed, args.boot)
+    print("boot: " + state(b))
+    for step in args.steps.split():
+        if step == "WAIT":
+            run(b, ed, 1.0)
+        elif step[0] == "P" and step[1:].isdigit():   # Pn: tap panel switch n by hand
+            n = int(step[1:])
+            b.sub.panel[n // 8] |= 1 << (n % 8)
+            run(b, ed, 0.1)
+            b.sub.panel[n // 8] &= ~(1 << (n % 8))
+            run(b, ed, 1.0)
+        else:
+            code, ext = KEYS[step]
+            run(b, ed, 1.5, [(0.0, code, ext)])
+        print("%-6s %s  taps %d" % (step, state(b), len(ed.taps) // 2))
+    print("LCD |%s|%s|" % b.lcd.lines())
+    print(ed.text())
+    if args.ram:
+        with open(args.ram, "w", newline="\n") as f:
+            for v in bytes(b.ram) + bytes(b.cpu.ram):
+                f.write("%02X\n" % v)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,216 @@
+// Copyright (C) 2026 Elle Ball
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Run the MiSTer core with the real firmware and send notes on UART_RXD.
+// Use sim/stubs/stubs.sv for the MiSTer PLL and HPS file interface.
+`timescale 1ns/1ps
+
+module tb_system;
+	logic clk = 0;
+	always #10 clk = ~clk;
+
+	logic [127:0] status = '0;
+	logic [10:0] ps2_key = '0;
+	logic ioctl_download = 0, ioctl_wr = 0;
+	logic [15:0] ioctl_index = '0;
+	logic [26:0] ioctl_addr = '0;
+	logic [7:0] ioctl_dout = '0;
+	logic midi_rx = 1, reset = 1;
+	logic signed [15:0] audio_l, audio_r;
+
+	emu dut (
+		.CLK_50M(clk), .RESET(reset), .UART_RXD(midi_rx), .USER_IN(7'h7F),
+		.AUDIO_L(audio_l), .AUDIO_R(audio_r)
+	);
+
+	logic [7:0] firmware [16384];
+	logic [7:0] sub_rom [2048];
+	logic [7:0] bank [4104];
+
+	task automatic load_rom(input logic sub);
+		ioctl_index = sub ? 16'd64 : 16'd0;
+		ioctl_download = 1;
+		ioctl_wr = 1;
+		for (int i = 0; i < (sub ? 2048 : 16384); i++) begin
+			ioctl_addr = 27'(i);
+			ioctl_dout = sub ? sub_rom[i] : firmware[i];
+			@(negedge clk);
+		end
+		ioctl_wr = 0;
+		ioctl_download = 0;
+		repeat (4) @(negedge clk);
+	endtask
+
+	task automatic send_byte(input logic [7:0] value);
+		logic [9:0] frame;
+		frame = {1'b1, value, 1'b0};
+		for (int i = 0; i < 10; i++) begin
+			midi_rx = frame[i];
+			#32us;
+		end
+	endtask
+
+	task automatic send_note(input logic [7:0] command, note, velocity);
+		@(negedge clk);
+		send_byte(command);
+		send_byte(note);
+		send_byte(velocity);
+	endtask
+
+	task automatic check_silence(input string stage);
+		repeat (128) begin
+			@(negedge clk);
+			while (!dut.ops.sample_stb) @(negedge clk);
+			if (audio_l !== 16'sd0 || audio_r !== 16'sd0)
+				$fatal(1, "%s: expected silence, got %0d / %0d", stage, audio_l, audio_r);
+		end
+	endtask
+
+	task automatic check_pitch(input string stage, input real expected);
+		int last_sample, first_edge, last_edge, edges, peak;
+		real hz;
+		last_sample = 0;
+		first_edge = 0;
+		last_edge = 0;
+		edges = 0;
+		peak = 0;
+		for (int i = 0; i < 4096; i++) begin
+			@(negedge clk);
+			while (!dut.ops.sample_stb) @(negedge clk);
+			if (audio_l !== audio_r) $fatal(1, "%s: stereo outputs differ", stage);
+			if (32'(audio_l) > peak) peak = 32'(audio_l);
+		if (i != 0 && last_sample <= 0 && audio_l > 0) begin
+				if (edges == 0) first_edge = i;
+				last_edge = i;
+				edges++;
+			end
+			last_sample = 32'(audio_l);
+		end
+	if (edges < 10 || peak < 50)
+		$fatal(1, "%s: no sustained audio (%0d edges, peak %0d, gate %h, last SCI byte %h)",
+			stage, edges, peak, dut.egs.gate, dut.board.u_cpu.rdr);
+		hz = (edges - 1) * (4713250.0 / 96.0) / (last_edge - first_edge);
+		if (hz < expected - 2.0 || hz > expected + 2.0)
+			$fatal(1, "%s: expected %0.0f Hz, measured %0.2f Hz (gate %h, voice pitches %p, operator pitch %0d, pitch mod %0d, %0d crossings from %0d to %0d)",
+				stage, expected, hz, dut.egs.gate, dut.egs.voice_pitch,
+				dut.egs.op_pitch[5], dut.egs.pitch_mod, edges, first_edge, last_edge);
+		$display("%s: %0.2f Hz (peak %0d)", stage, hz, peak);
+	endtask
+
+	initial begin
+		int fd, n;
+		fd = $fopen("rom/DX7-V1-8/DX7-V1-8.OBJ", "rb");
+		n = $fread(firmware, fd);
+		$fclose(fd);
+		if (n != 16384) $fatal(1, "main firmware: expected 16384 bytes, got %0d", n);
+		fd = $fopen("rom/dx7/hd6805s1p-a33.ic13", "rb");
+		n = $fread(sub_rom, fd);
+		$fclose(fd);
+		if (n != 2048) $fatal(1, "sub firmware: expected 2048 bytes, got %0d", n);
+		fd = $fopen("rom/DX7-ROM1A.syx", "rb");
+		n = $fread(bank, fd);
+		$fclose(fd);
+		if (n != 4104) $fatal(1, "ROM1A: expected 4104 bytes, got %0d", n);
+
+		@(negedge clk);
+	reset = 0;
+		load_rom(0);
+		load_rom(1);
+		for (int i = 0; i < 4096; i++) dut.board.ram[i] = bank[i + 6];
+		for (int i = 0; i < 128; i++) begin
+			dut.board.ram[i + 128] = bank[i + 6]; // BRASS 1 at MIDI program 1
+			dut.board.ram[i] = 0;
+		end
+		// Slot 1: algorithm 32, only operator 1 audible, 1.00 ratio.
+		for (int i = 0; i < 6; i++) begin
+			for (int j = 0; j < 4; j++) dut.board.ram[i * 17 + j] = 99;
+			for (int j = 4; j < 7; j++) dut.board.ram[i * 17 + j] = 99;
+			dut.board.ram[i * 17 + 12] = 8'd56; // detune 7, rate scaling 0
+			dut.board.ram[i * 17 + 15] = 8'd2;  // coarse 1, ratio mode
+		end
+		dut.board.ram[5 * 17 + 14] = 99;
+		for (int i = 102; i < 106; i++) dut.board.ram[i] = 99;
+		for (int i = 106; i < 110; i++) dut.board.ram[i] = 50;
+		dut.board.ram[110] = 31;
+		dut.board.ram[111] = 8'd8; // oscillator key sync
+		dut.board.ram[117] = 24;   // no transpose
+		for (int i = 118; i < 128; i++) dut.board.ram[i] = " ";
+		dut.board.ram[118] = "A";
+		dut.board.ram[119] = "4";
+		#1750ms;
+	if (dut.ops.areg[0] != 8'hF8 || !dut.midi_rx)
+		$fatal(1, "Firmware did not activate the test patch or MIDI RX is low");
+		$display("Firmware booted with the test patch");
+
+		check_silence("idle");
+		send_note(8'h91, 69, 100);
+		#5ms;
+		check_silence("other MIDI channel");
+		send_note(8'h90, 69, 100);
+		#5ms;
+		check_pitch("MIDI A4", 440.0);
+		send_note(8'h80, 69, 64);
+		#15ms;
+		check_silence("MIDI Note Off");
+		send_note(8'h90, 81, 100);
+		#5ms;
+		check_pitch("MIDI A5", 880.0);
+		send_note(8'h90, 81, 0);
+		#15ms;
+		check_silence("MIDI Note On at zero velocity");
+
+		status[11] = 1;
+		#5ms;
+		check_pitch("OPS test tone", 440.0);
+		status[11] = 0;
+		#1ms;
+		check_silence("OPS test tone disabled");
+
+		@(negedge clk);
+		send_byte(8'hC0);
+		send_byte(1);
+		#40ms;
+	if (dut.ops.areg[0] != 8'hAF) $fatal(1, "MIDI did not select BRASS 1");
+		send_note(8'h90, 60, 100);
+		#5ms;
+		for (int i = 0; i < 128; i++) begin
+			@(negedge clk);
+			while (!dut.ops.sample_stb) @(negedge clk);
+			if (audio_l != 0) break;
+			if (i == 127) $fatal(1, "BRASS 1 produced no audio");
+		end
+		send_note(8'h80, 60, 64);
+		#15ms;
+		// BRASS 1's own release (R4 about 70) is still under way here.
+		for (int i = 0; i < 128; i++) begin
+			@(negedge clk);
+			while (!dut.ops.sample_stb) @(negedge clk);
+			if (audio_l != 0) break;
+			if (i == 127) $fatal(1, "BRASS 1 release ended too soon");
+		end
+		#600ms;
+		check_silence("BRASS 1 release");
+
+		// Voice 3: the test patch with operator 1 at a fixed 1000 Hz
+		// (coarse 3, fine 0), whatever the key.
+		for (int i = 0; i < 128; i++) dut.board.ram[i + 256] = dut.board.ram[i];
+		dut.board.ram[256 + 5 * 17 + 15] = 8'd7;
+		@(negedge clk);
+		send_byte(8'hC0);
+		send_byte(2);
+		#40ms;
+		send_note(8'h90, 50, 100);
+		#5ms;
+		check_pitch("Fixed 1000 Hz", 1000.24);
+		send_note(8'h80, 50, 64);
+		#15ms;
+		check_silence("Fixed 1000 Hz release");
+		$display("MIDI audio: pitch, release, channel filter, BRASS 1, fixed frequency and test tone passed");
+		$finish;
+	end
+
+	initial begin
+		#4s;
+		$fatal(1, "MIDI audio test timed out");
+	end
+endmodule

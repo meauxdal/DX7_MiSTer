@@ -1,0 +1,101 @@
+# On-screen voice editor (YRM-103 style)
+
+Goal: a TV screen that works like Yamaha's 1984 MSX "DX7 Voicing Program" (YRM-103, refs/YRM103.pdf; colour screenshots in refs/Yamaha YRM13 (103) ... .pdf), so the core can be driven without squinting at the LCD. It should be close in spirit, not a pixel copy. The real firmware stays in charge: the screen only reads its RAM and presses its buttons.
+
+## What YRM-103 does (from the manual)
+
+- Two displays, F1 toggles: **Directory** (48 voice names in 3 columns, F-key menu at the bottom) and **Edit**.
+- Edit screen = 8 blocks: A (name, ALG diagram, transpose, feedback, osc sync) top left, B (LFO, or Pitch EG with SELECT) top right, C1-C6 (one per operator) below in a 2x3 grid.
+- Per operator block: EG rates/levels as numbers + bars, output level bar, detune, Frq coarse.fine. SELECT swaps to keyboard scaling (BP, L/R curve + depth, Krs, Ams, Kvs). GRAPH swaps numbers for an EG or scaling curve graph. SHIFT+SELECT/GRAPH applies the same view to all six.
+- TAB replaces C1-C6 with function parameters (Poly/Mono, pitch bend, portamento, mod wheel, foot, breath, aftertouch).
+- Keys: arrows move the cursor, SHIFT+arrow jumps between blocks, HOME = -1/NO, DEL = +1/YES, INS+HOME/DEL = ±10, SPACE = undo the pending change, 1-6 toggle operators (orange = on, blue = off). Every parameter label carries its DX7 button (E8 = edit button 8, F2 = function button 2).
+- Sync: picking a voice on the DX7 panel loads it into the editor too, so the screen always matches what you hear.
+
+## Design
+
+### 1. Screen geometry (CRT safe)
+
+- A 40 x 26 character grid, 12 x 16 page pixels per cell = 480 x 416, centred on the 640 x 480 page (x 80..559, y 32..447). In 240p that is 208 of 240 lines and 75% of the active width: inside the usual overscan on a consumer CRT, with a plain border colour around it like the MSX.
+- Rows 0-1, cells 12-27: the real 16 x 2 LCD (HD44780 DDRAM with A00 font and CGRAM, drawn live by the video hardware) as the "message area", the place YRM-103 had one. The rest of rows 0-1 belongs to the editor (LED digits shown as "Voice nn"). Rows 2-25: the editor (24 rows, the MSX screen height).
+- Editor program ROM: 8 KB at $E000-$FFFF (phase 2 outgrew 4 KB).
+- Font (as built): one 6 x 8 ROM, rtl/mem/ed_font.hex from tools/gen_ed_font.py: the HD44780 A00 glyphs we already draw for the LCD, in 6-wide cells, plus editor graphics (bars, boxes, cursor) at $80-$9F, drawn at 2x. The old font8x8.hex (MiSTer charrom derived, a release blocker) has been deleted.
+- Colours: the 16-colour MSX TMS9918 palette, one fg/bg attribute byte per cell. Bars, boxes and the ALG diagram are custom characters (like the LCD's CGRAM), not bitmap graphics. EG/scaling graphs come last (see phases).
+
+### 2. Reading state: a second port on the main RAM
+
+- The main RAM ($1000-$27FF) is already FPGA block RAM; make it true dual port and give the editor a read-only port. Nothing the firmware sees changes.
+- Everything the screen needs is there (symbols from the v1.8 disassembly):
+  - $1000-$1FFF internal voices, 32 x 128 bytes packed (names at +118); cartridge voices come later with the cartridge.
+  - $2000 M_PATCH_BUFFER_EDIT (unpacked edit buffer), $209B operator on/off, $209F selected operator.
+  - $20A1 M_INPUT_MODE, $20A3 current edit parameter, $20A8 current function parameter, $20A4 memory select mode, $20A5 modified flag, $20A2 last button.
+- "Selections elsewhere are seeded": when the panel (or MIDI) changes the mode, parameter or operator, the editor moves its cursor/screen to match. The DX7 is the single source of truth, so there is nothing to merge.
+
+### 3. Changing state: press the DX7's own buttons
+
+- The editor injects switch events into dx7_sub.sv alongside the PC-keyboard panel: moving the cursor onto a parameter presses that parameter's edit/function button (and OP SELECT for the operator), HOME/DEL press NO/YES, ±10 repeats them, picking a voice in the Directory presses MEMORY INT + its number.
+- So the firmware does every edit itself: the LCD, LEDs, memory protect and "modified" state all behave as on the real synth. No SysEx needed. (Fallback for jumps the buttons can't do cheaply: SysEx parameter change into MIDI in, which the firmware also accepts.)
+
+### 4. Who draws the screen: a small editor CPU
+
+- Number formats (note names, curve names, frequency ratios from coarse/fine, fixed-mode Hz), bars, 32 ALG diagrams and cursor logic are a program's job, not a state machine's. Recommendation: a second instance of our own HD6303 RTL (already verified, no new third-party code) running our own editor program from a small ROM, writing a 40 x 26 char/attr RAM that the video renders. It plays the role of the CX5M.
+- Alternatives: fixed-function RTL walking a field table (no CPU, but every format becomes hardware), or a Z80 (the CX5M's real CPU; needs a third-party core such as T80).
+- Toolchain for the 6303 program: the Macro Assembler AS (asl, supports 6301/6303), assembled in a sim/tools step into a .hex like our other ROMs.
+
+### 5. Input
+
+- The PC keyboard currently is the DX7 panel. Add a toggle key (e.g. Scroll Lock, shown in the header) between Panel and Editor modes; Editor mode uses the YRM-103 keys above (arrows, HOME/DEL/INS, TAB, F1, SELECT/GRAPH on spare keys, 1-6).
+- MiSTer joypad too, for couch use on a CRT: d-pad = cursor, A/B = YES/NO, shoulders = ±10 / block jump, Start = Directory/Edit, Select = SELECT/TAB.
+- As built (phase 2): F10 toggles (DX7.sv; Scroll Lock is taken by MiSTer Main for joystick emulation; rows 0-1 show "Panel"/"Editor"). In Editor mode: F1 flips Directory/Edit, cursor keys move, Home/Del or - / = step ±1, PgDn/PgUp or Ins + Home/Del step ±10. The editor's switches go through `$5006` (dx7_editor.sv) and are ORed with the keyboard panel's. It presses one button per 6 frames (3 down, 3 up) and rereads the firmware's state before each press: EDIT until in edit mode, OP SELECT until the operator matches, the parameter's button until it (and its sub-parameter: EG rate/level 1-4, curve/depth L/R, osc mode/sync) is selected, then YES/NO. Those sub-parameters live in the main CPU's on-chip RAM ($94-$96), which dx7_main.sv copies for the editor ($3000-$307F on the editor's bus). The page follows the firmware's mode (EDIT shows the Edit page, play mode the Directory). Red cursor = the parameter the firmware has selected; yellow = where the editor is still heading.
+- Edit page layout, values and cursor fields are one table in tools/gen_ed_edit.py (generated into sim/out/edit_page.inc at build time; up/down/left/right neighbours computed from the positions). sim/editor_board.py runs the editor program next to the Python board model with the real firmware, to test injection end to end.
+- Phase 3 adds a dedicated Function page. In Editor keyboard mode, Tab opens it from Directory or Edit, and pressing the panel's FUNCTION switch also opens it. Up and Down move through Poly/Mono (F2), Pitch Bend Range (F3), Pitch Bend Step (F4), Portamento Mode (F5), Glissando (F6), and Portamento Time (F7). The editor reads the settings from firmware and uses the same YES/NO keys as Edit. Portamento Mode shows Retain or Follow in Poly and Fingered or Full Time in Mono. When Pitch Bend Step is nonzero, the bend range displays 12 semitones, as on the firmware LCD. Tab returns to the previous view. The next edit from that view selects the appropriate firmware control.
+- In Edit, F2 switches block B between LFO and Pitch EG and selects the first field in the new view. Pitch EG shows all four rates and levels. Use the arrows and the normal value keys to edit E29 (rates) and E30 (levels). Selecting an LFO or Pitch EG parameter from the panel also opens its view and highlights the selected field.
+
+## Mock-ups (40 columns)
+
+Directory:
+
+```
+|ROM1A  VOICE 01   (LCD line 1)          |
+|BRASS   1          (LCD line 2)         |
+|Directory                  Midi Ch=01   |
+|01 BRASS   1  17 E.ORGAN 1  33 ------   |
+|02 BRASS   2  18 PIPES   1  34 ------   |
+|...  (16 rows)                          |
+|16 BASS    2  32 TAKE OFF   48 ------   |
+|F1:Dir/Edit  F2:Store   F3:Cartridge    |
+|F4:Recall    F5:Play    F6:Load .syx    |
+```
+
+Column 3 (33-48) can show the cartridge once it exists. Store/Recall/Play map to the firmware's own STORE / EDIT RECALL / MEMORY buttons; Cassette and Hard Copy have no use here.
+
+Edit (rows 2-25):
+
+```
+|Voice Edit    ALG 05 [diagram] LFO Wave:/\|
+|BRASS   1               Sp:35 Pmd:00 Pms:3|
+|Tr:C3                   [==] [==]   [=]   |
+|Fb:6 [===]              Dl:00 Amd:00 Sync |
+|Sn:[on]                 [==] [==]   [on]  |
+|Rate  Level   [1]  |Rate  Level    [2]    |
+|99 [=] 99 [=]  99 #|99 [=] 99 [=]   00 #  |
+|99 [=] 99 [=] d+0  |99 [=] 99 [=]  d+0    |
+|99 [=] 99 [=] Frq  |99 [=] 99 [=]  Frq    |
+|99 [=] 00 [=] 01.00|99 [=] 00 [=] 01.00   |
+|  ... operators 3/4 and 5/6 the same ...  |
+|E21 Rate EG1        (help: button + name) |
+```
+
+The last row is a help line naming the DX7 button for the parameter under the cursor, like the manual's (E21) labels.
+
+## Phases
+
+1. Dual-port RAM read, 6x8 font, 40 x 26 char/attr renderer with MSX palette and the LCD strip; editor CPU boots and draws the Directory from internal voice names. Sim: tb_video PPM.
+2. Edit screen numbers (blocks A, B, C1-C6), cursor following the firmware's mode/parameter/operator, button injection for select and ±1/±10, keyboard toggle.
+3. TAB function page, keyboard scaling view, Pitch EG, operator on/off keys, joypad.
+4. Graphs (EG, keyboard scaling), ALG diagrams for all 32.
+
+## Open questions
+
+- Keep the LED voice number digits somewhere on screen (header), or is the LCD strip enough?
+- Font: own 6x8 at 2x (recommended), or keep the 8x8 at 1.5x until later?
+- Decided (2026-11-23): editor CPU = a second HD6303 instance running our own program, assembled with asl.

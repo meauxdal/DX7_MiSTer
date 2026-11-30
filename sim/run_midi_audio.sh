@@ -1,0 +1,28 @@
+#!/bin/sh
+# Copyright (C) 2026 Elle Ball
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Run the 31,250-baud MIDI-to-audio test with Verilator and the local ROMs.
+set -eu
+cd "$(dirname "$0")/.."
+out=sim/out/midi
+mkdir -p "$out"
+printf '`define BUILD_DATE "sim"\n' > "$out/build_id.v"
+
+# The paths in files.qip are relative to the project and contain no spaces.
+sources=$(awk '$3 == "SYSTEMVERILOG_FILE" { print $4 }' files.qip)
+if ! verilator --binary --timing -j 4 --top-module tb_system --Mdir "$out/obj" \
+	"-I$out" -Wno-fatal -Wno-PINMISSING -Wno-TIMESCALEMOD \
+	sim/stubs/stubs.sv $sources sim/tb_midi_audio.sv > "$out/compile.log" 2>&1; then
+	cat "$out/compile.log"
+	exit 1
+fi
+
+ulimit -c 0
+if "$out/obj/Vtb_system" > "$out/run.log" 2>&1; then
+	cat "$out/run.log"
+else
+	rc=$?
+	cat "$out/run.log"
+	exit "$rc"
+fi
