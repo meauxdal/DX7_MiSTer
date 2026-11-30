@@ -16,7 +16,12 @@ DX7 for MiSTer FPGA
 | boot0.rom | firmware v1.8 (`ig11469.ic14`)     | 16384 | 6580f668fa67e63c22ad2617a0aaebd7 |
 | boot1.rom | sub-CPU ROM (`hd6805s1p-a33.ic13`) | 2048  | 6a28bd646f9dd2bda483fb4d62009f0a |
 
-To make both from MAME's dx7.zip: `python3 tools/make_boot_roms.py dx7.zip`
+To make both from MAME's dx7.zip: 
+
+| OS      | Command                                   |
+|---------|-------------------------------------------|
+| Windows | `python tools/make_boot_roms.py dx7.zip`  |
+| Linux   | `python3 tools/make_boot_roms.py dx7.zip` |
 
 ## MIDI
 
