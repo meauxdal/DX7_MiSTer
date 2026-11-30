@@ -10,6 +10,8 @@ WIP
 - /games/DX7/boot0.rom
 - /games/DX7/boot1.rom
 
+To make both files from MAME's `dx7.zip`: `python3 tools/make_boot_roms.py dx7.zip`
+
 ## files
 
 | File      | Contents                         | Size  | MD5                              |
