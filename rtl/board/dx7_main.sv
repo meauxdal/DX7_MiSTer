@@ -45,6 +45,11 @@ module dx7_main (
 	input  logic [13:0] rom_a,
 	input  logic [7:0]  rom_d,
 
+	// Validated startup bank, written while the CPU is held in reset.
+	input  logic        bank_we,
+	input  logic [11:0] bank_a,
+	input  logic [7:0]  bank_d,
+
 	// sub-CPU side inputs (see dx7_sub.sv)
 	input  logic [60:0] kbd_brk,
 	input  logic [60:0] kbd_mk,
@@ -126,6 +131,7 @@ module dx7_main (
 	(* ramstyle = "M10K" *) logic [7:0] ram [8192];
 	logic [7:0] rom_q, ram_q;
 	wire  [12:0] ram_a = addr[12:0] - 13'h1000;      // $1000 -> 0
+	wire  [12:0] ram_port_a = bank_we ? {1'b0, bank_a} : ram_a;
 
 	// The firmware reads its work area before writing all of it; start
 	// from zero, as the FPGA's block RAM and the Python model do. (The
@@ -143,9 +149,9 @@ module dx7_main (
 	end
 
 	always @(posedge clk) begin           // not always_ff: initial clears it
-		if (wr && sel_ram)
-			ram[ram_a] <= dout;
-		ram_q <= ram[ram_a];
+		if (bank_we || (wr && sel_ram))
+			ram[ram_port_a] <= bank_we ? bank_d : dout;
+		ram_q <= ram[ram_port_a];
 	end
 
 	// the editor's port: RAM, or the on-chip RAM copy (written on the same

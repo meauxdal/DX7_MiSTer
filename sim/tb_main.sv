@@ -31,6 +31,7 @@ module tb_main;
 		.clk(clk), .reset(reset), .sub_ok(1'b1),
 		.ce_e(ce_e), .ce_sub(ce_sub), .net250(net250),
 		.rom_we(rom_we), .rom_sel(rom_sel), .rom_a(rom_a), .rom_d(rom_d),
+		.bank_we(1'b0), .bank_a(12'd0), .bank_d(8'd0),
 		.kbd_brk({61{1'b1}}), .kbd_mk(61'd0), .sw(sw), .adc(adc),
 		.pedal_n(2'b11), .midi_in(1'b1), .midi_out(midi_out),
 		.lcd_dd_a(7'd0), .lcd_dd_q(), .lcd_cg_a(6'd0), .lcd_cg_q(),

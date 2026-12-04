@@ -55,6 +55,8 @@ localparam CONF_STR = {
 	"DX7;UART31250,MIDI31250;",
 	"-;",
 	"F1,SYXROMBIN,Send Voices to MIDI In;",
+	"O[12],Auto-load boot.syx,Off,On;",
+	"F2,SYX,Import Startup Bank;",
 	"-;",
 	"O[10],User Port MIDI In,Off,On;",
 	"O[11],OPS test tone,Off,On;",
@@ -182,9 +184,23 @@ always @(posedge clk_sys) begin
 	end
 end
 
-// Held 16 clk past every source, so both CPUs read their reset vectors
+wire bank_busy, bank_we;
+wire [11:0] bank_addr;
+wire [7:0] bank_data;
+
+// The DX7.mgl launcher sends boot.syx to F2, independently of the
+// manual MIDI player on F1. Reset the synth while committing the bank.
+dx7_boot_bank startup_bank
+(
+	.clk(clk_sys), .enabled(status[12]),
+	.dl(ioctl_download && ioctl_index == 16'd2),
+	.wr(ioctl_wr), .addr(ioctl_addr), .data(ioctl_dout),
+	.busy(bank_busy), .ram_we(bank_we), .ram_addr(bank_addr), .ram_data(bank_data)
+);
+
+// Held 31 clk past every source, so both CPUs read their reset vectors
 // from a finished ROM (hd6805.sv wants 4+ clk after the load).
-wire reset_src = RESET | status[0] | buttons[1] | boot_dl | ~rom_ok;
+wire reset_src = RESET | status[0] | buttons[1] | boot_dl | ~rom_ok | bank_busy;
 reg  [4:0] reset_cnt = 5'd31;
 always @(posedge clk_sys)
 	if (reset_src) reset_cnt <= 5'd31;
@@ -205,7 +221,7 @@ wire f1_dl = ioctl_download && ioctl_index[5:0] == 6'd1;
 
 syx_stream syx
 (
-	.clk(clk_sys), .reset(RESET | buttons[1]),
+	.clk(clk_sys), .reset(RESET | buttons[1] | bank_busy),
 	.dl(f1_dl), .raw(ioctl_index[7:6] != 2'd0),
 	.wr(f1_dl && ioctl_wr && ioctl_addr < 27'd16384),
 	.addr(ioctl_addr[13:0]), .data(ioctl_dout),
@@ -263,6 +279,7 @@ dx7_main board
 
 	.rom_we(boot_wr), .rom_sel(ioctl_index[6]),
 	.rom_a(ioctl_addr[13:0]), .rom_d(ioctl_dout),
+	.bank_we(bank_we), .bank_a(bank_addr), .bank_d(bank_data),
 
 	.kbd_brk({61{1'b1}}), .kbd_mk(61'd0), .sw(sw), .adc(adc),
 	.pedal_n(2'b11),

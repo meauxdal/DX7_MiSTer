@@ -41,6 +41,33 @@ module tb_system;
 		repeat (4) @(negedge clk);
 	endtask
 
+	task automatic send_bank(input int length, input int corrupt_at = -1);
+		@(negedge clk);
+		ioctl_index = 16'd2;
+		ioctl_download = 1;
+		for (int i = 0; i < length; i++) begin
+			@(negedge clk);
+			ioctl_wr = 1;
+			ioctl_addr = 27'(i);
+			ioctl_dout = i == 4104 ? 8'h00 : bank[i];
+			if (i == corrupt_at) ioctl_dout ^= 8'h01;
+			if (dut.bank_busy) $fatal(1, "Import started before end of file");
+		end
+		@(negedge clk);
+		ioctl_wr = 0;
+		ioctl_download = 0;
+		@(negedge clk);
+	endtask
+
+	task automatic expect_no_import();
+		if (dut.bank_busy || dut.bank_we) $fatal(1, "Unexpected import");
+		for (int i = 0; i < 4096; i++)
+			if (dut.board.ram[i] !== 8'h00) $fatal(1, "Unexpected RAM write at %0d", i);
+	endtask
+
+	always @(posedge clk)
+		if (dut.bank_we && !dut.reset) $fatal(1, "Voice RAM write with CPU running");
+
 	task automatic send_byte(input logic [7:0] value);
 		logic [9:0] frame;
 		frame = {1'b1, value, 1'b0};
@@ -116,6 +143,34 @@ module tb_system;
 	reset = 0;
 		load_rom(0);
 		load_rom(1);
+		if ($test$plusargs("startup_bank")) begin
+			expect_no_import();
+			send_bank(4104);             // disabled
+			expect_no_import();
+			status[12] = 1;
+			expect_no_import();         // enabled, no file
+			send_bank(4103);             // truncated
+			expect_no_import();
+			send_bank(4105);             // trailing byte
+			expect_no_import();
+			send_bank(4104, 6);          // bad checksum
+			expect_no_import();
+			send_bank(4104, 3);          // wrong format
+			expect_no_import();
+			#100ms;                     // firmware has started before the launcher sends the bank
+			send_bank(4104);
+			if (!dut.bank_busy) $fatal(1, "Valid bank was rejected");
+			repeat (4097) @(negedge clk);
+			if (dut.bank_busy) $fatal(1, "Import did not finish");
+			for (int i = 0; i < 4096; i++)
+				if (dut.board.ram[i] !== bank[6 + i]) $fatal(1, "Voice RAM mismatch at %0d", i);
+			$display("PASS: only the enabled, complete, valid bank reached voice RAM");
+			#1800ms;
+			if (dut.ops.areg[0] != 8'hAF)
+				$fatal(1, "Firmware did not activate BRASS 1 from the startup bank");
+			$display("PASS: Yamaha firmware booted with BRASS 1 active");
+			$finish;
+		end
 		for (int i = 0; i < 4096; i++) dut.board.ram[i] = bank[i + 6];
 		for (int i = 0; i < 128; i++) begin
 			dut.board.ram[i + 128] = bank[i + 6]; // BRASS 1 at MIDI program 1

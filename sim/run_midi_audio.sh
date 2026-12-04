@@ -3,6 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Run the 31,250-baud MIDI-to-audio test with Verilator and the local ROMs.
+# Pass +startup_bank to check startup bank loading through the HPS file slot.
 set -eu
 cd "$(dirname "$0")/.."
 out=sim/out/midi
@@ -19,7 +20,7 @@ if ! verilator --binary --timing -j 4 --top-module tb_system --Mdir "$out/obj" \
 fi
 
 ulimit -c 0
-if "$out/obj/Vtb_system" > "$out/run.log" 2>&1; then
+if "$out/obj/Vtb_system" "$@" > "$out/run.log" 2>&1; then
 	cat "$out/run.log"
 else
 	rc=$?

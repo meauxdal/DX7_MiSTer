@@ -38,6 +38,12 @@ The PC keyboard is the front panel: `1`-`8`, `Q`-`I`, `A`-`K`, `Z`-`,` are voice
 
 After loading a bank, press e.g. `1` to play voice 1 (otherwise you just get a silent, empty voice).
 
+### Load a bank at startup
+
+Copy [DX7.mgl](DX7.mgl) to `/_Devices/` alongside the core. Put a standard Yamaha DX7 32-voice bank at `/games/DX7/boot.syx`, turn **Auto-load boot.syx** on in the MiSTer OSD, and choose **Save Settings**. Launch **DX7.mgl** to load the bank into the 32 internal voice slots. If the file is absent or invalid, startup proceeds without importing voices.
+
+The setting defaults to **Off**. **Import Startup Bank** can apply the file immediately while the setting is on. A successful import replaces the internal bank and restarts the synth.
+
 ## License
 
 Copyright (C) 2026 Elle Ball. This core is free software under the GNU General Public License, version 2 or (at your option) any later version; see [LICENSE](LICENSE). The MiSTer framework in sys/ keeps its authors' copyright under the same licence, and rtl/pll* is Altera-generated IP.
