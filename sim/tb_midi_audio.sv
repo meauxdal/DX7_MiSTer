@@ -140,6 +140,7 @@ module tb_system;
 		if (n != 4104) $fatal(1, "ROM1A: expected 4104 bytes, got %0d", n);
 
 		@(negedge clk);
+		if ($test$plusargs("startup_bank")) status[0] = 1;
 	reset = 0;
 		load_rom(0);
 		load_rom(1);
@@ -148,7 +149,8 @@ module tb_system;
 			send_bank(4104);             // disabled
 			expect_no_import();
 			status[12] = 1;
-			expect_no_import();         // enabled, no file
+			repeat (16) @(negedge clk);
+			expect_no_import();         // enabling does not replay the skipped bank
 			send_bank(4103);             // truncated
 			expect_no_import();
 			send_bank(4105);             // trailing byte
@@ -157,7 +159,6 @@ module tb_system;
 			expect_no_import();
 			send_bank(4104, 3);          // wrong format
 			expect_no_import();
-			#100ms;                     // firmware has started before the launcher sends the bank
 			send_bank(4104);
 			if (!dut.bank_busy) $fatal(1, "Valid bank was rejected");
 			repeat (4097) @(negedge clk);
@@ -165,6 +166,7 @@ module tb_system;
 			for (int i = 0; i < 4096; i++)
 				if (dut.board.ram[i] !== bank[6 + i]) $fatal(1, "Voice RAM mismatch at %0d", i);
 			$display("PASS: only the enabled, complete, valid bank reached voice RAM");
+			status[0] = 0;              // MiSTer releases reset after startup transfers
 			#1800ms;
 			if (dut.ops.areg[0] != 8'hAF)
 				$fatal(1, "Firmware did not activate BRASS 1 from the startup bank");

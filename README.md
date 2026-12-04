@@ -40,9 +40,11 @@ After loading a bank, press e.g. `1` to play voice 1 (otherwise you just get a s
 
 ### Load a bank at startup
 
-Copy [DX7.mgl](DX7.mgl) to `/_Devices/` alongside the core. Put a standard Yamaha DX7 32-voice bank at `/games/DX7/boot.syx`, turn **Auto-load boot.syx** on in the MiSTer OSD, and choose **Save Settings**. Launch **DX7.mgl** to load the bank into the 32 internal voice slots. If the file is absent or invalid, startup proceeds without importing voices.
+In the MiSTer OSD, choose **Select Startup Bank** and select a standard Yamaha DX7 32-voice `.syx` file. MiSTer remembers the selected path. Turn **Auto-load Startup Bank** on and choose **Save Settings**. On the next RBF launch, the core imports the bank directly into the 32 internal voice slots. The file can have any `.syx` name, including `boot.syx`.
 
-The setting defaults to **Off**. **Import Startup Bank** can apply the file immediately while the setting is on. A successful import replaces the internal bank and restarts the synth.
+Auto-load defaults to **Off**. MiSTer remembers the selection even while auto-load is off. If auto-load is off or the file is missing or invalid, no bank is imported. Turning auto-load on takes effect on the next core launch. To apply it immediately, turn it on and select the file again. A successful import replaces the internal bank and restarts the synth without requiring changes to the DX7's memory protect or SysEx receive settings.
+
+For a manual SysEx load with auto-load off, follow the panel steps above and select the file with **Send Voices to MIDI In**.
 
 ## License
 

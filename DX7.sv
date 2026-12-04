@@ -55,8 +55,8 @@ localparam CONF_STR = {
 	"DX7;UART31250,MIDI31250;",
 	"-;",
 	"F1,SYXROMBIN,Send Voices to MIDI In;",
-	"O[12],Auto-load boot.syx,Off,On;",
-	"F2,SYX,Import Startup Bank;",
+	"O[12],Auto-load Startup Bank,Off,On;",
+	"FC2,SYX,Select Startup Bank;",
 	"-;",
 	"O[10],User Port MIDI In,Off,On;",
 	"O[11],OPS test tone,Off,On;",
@@ -188,8 +188,8 @@ wire bank_busy, bank_we;
 wire [11:0] bank_addr;
 wire [7:0] bank_data;
 
-// The DX7.mgl launcher sends boot.syx to F2, independently of the
-// manual MIDI player on F1. Reset the synth while committing the bank.
+// FC2 remembers the selected file and sends it on core launch as well
+// as selection. Reset the synth while committing the bank.
 dx7_boot_bank startup_bank
 (
 	.clk(clk_sys), .enabled(status[12]),
