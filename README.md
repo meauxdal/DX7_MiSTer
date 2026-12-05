@@ -27,6 +27,8 @@ To make both from MAME's dx7.zip:
 
 Plug in the USB MIDI keyboard first, then in the MiSTer OSD set UART mode to MIDI and MidiLink to USB. (MidiLink only offers USB if the keyboard was present when you cycle the option.)
 
+**Volume Boost** in the MiSTer OSD raises the output in 3 dB steps from 0 to +21 dB. The default is 0 dB. High settings can clip loud peaks.
+
 ## Load a voice bank
 
 The PC keyboard is the front panel: `1`-`8`, `Q`-`I`, `A`-`K`, `Z`-`,` are voice buttons 1-32, `F1`-`F8` the mode buttons, `-`/`=` NO/YES, `[`/`]` the data slider. 

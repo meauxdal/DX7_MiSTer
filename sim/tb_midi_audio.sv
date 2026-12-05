@@ -17,6 +17,7 @@ module tb_system;
 	logic [7:0] ioctl_dout = '0;
 	logic midi_rx = 1, reset = 1;
 	logic signed [15:0] audio_l, audio_r;
+	logic signed [15:0] boost_sample;
 
 	emu dut (
 		.CLK_50M(clk), .RESET(reset), .UART_RXD(midi_rx), .USER_IN(7'h7F),
@@ -67,6 +68,28 @@ module tb_system;
 
 	always @(posedge clk)
 		if (dut.bank_we && !dut.reset) $fatal(1, "Voice RAM write with CPU running");
+
+	task automatic check_volume_boost();
+		const int gains_q7 [8] = '{128, 181, 256, 362, 512, 724, 1024, 1448};
+		const int samples [9] = '{0, 1, -1, 181, -181, 4096, -4096, 32767, -32768};
+		foreach (gains_q7[step]) begin
+			status[15:13] = 3'(step);
+			foreach (samples[i]) begin
+				int expected;
+				boost_sample = 16'(samples[i]);
+				force dut.ops_sample = boost_sample;
+				expected = (samples[i] * gains_q7[step]) >>> 7;
+				if (expected > 32767) expected = 32767;
+				if (expected < -32768) expected = -32768;
+				@(negedge clk);
+				if (audio_l !== 16'(expected) || audio_r !== 16'(expected))
+					$fatal(1, "%0d dB, sample %0d: expected %0d, got %0d / %0d",
+						3 * step, samples[i], expected, audio_l, audio_r);
+				release dut.ops_sample;
+			end
+		end
+		$display("PASS: all eight volume steps, signed samples and stereo clipping");
+	endtask
 
 	task automatic send_byte(input logic [7:0] value);
 		logic [9:0] frame;
@@ -126,6 +149,10 @@ module tb_system;
 
 	initial begin
 		int fd, n;
+		if ($test$plusargs("volume_boost")) begin
+			check_volume_boost();
+			$finish;
+		end
 		fd = $fopen("rom/DX7-V1-8/DX7-V1-8.OBJ", "rb");
 		n = $fread(firmware, fd);
 		$fclose(fd);

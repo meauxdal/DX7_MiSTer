@@ -60,6 +60,7 @@ localparam CONF_STR = {
 	"-;",
 	"O[10],User Port MIDI In,Off,On;",
 	"O[11],OPS test tone,Off,On;",
+	"O[15:13],Volume Boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[16],Video,240p 15kHz,480p 31kHz;",
@@ -328,8 +329,18 @@ dx7_ops ops
 	.sample(ops_sample), .sample_stb()
 );
 
-assign AUDIO_L   = ops_sample;
-assign AUDIO_R   = ops_sample;
+// Double the amplitude every 6 dB and use 181/128 for the 3 dB half step.
+// Keep the extra bits until the final clamp so loud peaks never wrap.
+wire [1:0] boost_octaves = status[15:14];
+wire signed [23:0] half_step = 24'(ops_sample) * 24'sd181;
+wire signed [19:0] boosted = status[13]
+	? 20'(half_step >>> (3'd7 - {1'b0, boost_octaves}))
+	: 20'(ops_sample) <<< boost_octaves;
+wire signed [15:0] audio_sample = boosted > 20'sd32767 ? 16'sh7FFF :
+                                 boosted < -20'sd32768 ? 16'sh8000 : boosted[15:0];
+
+assign AUDIO_L   = audio_sample;
+assign AUDIO_R   = audio_sample;
 assign AUDIO_S   = 1;
 assign AUDIO_MIX = 0;
 
