@@ -2,7 +2,7 @@
 
 Play a 16-voice, six-operator FM synthesizer with a USB MIDI controller or your PC keyboard. The core runs the original DX7 firmware. You can browse a bank of 32 voices, use the DX7 front panel, or edit a sound on screen while playing over MIDI.
 
-**Work in progress.** Audio fidelity and the editor are still under development. This guide covers the current source. The November 30, 2026 RBF predates Play mode and startup banks. If your menu lacks **Interface**, use the [manual bank loading steps](#load-a-bank-through-midi).
+**Work in progress.** Audio fidelity and the editor are still under development.
 
 ## Install the core and firmware
 
