@@ -1,27 +1,109 @@
-# DX7
+# Yamaha DX7 for MiSTer
 
-DX7 for MiSTer FPGA
+Play a 16-voice, six-operator FM synthesizer with a USB MIDI controller or your PC keyboard. The core runs the original DX7 firmware. You can browse a bank of 32 voices, use the DX7 front panel, or edit a sound on screen while playing over MIDI.
 
-**Work in progress.** Audio fidelity is unfinished and unverified. Editor mode is unfinished. UI is barebones. Expect bugs and rough edges.
+**Work in progress.** Audio fidelity and the editor are still under development. This guide covers the current source. The November 30, 2026 RBF predates Play mode and startup banks. If your menu lacks **Interface**, use the [manual bank loading steps](#load-a-bank-through-midi).
 
-## Files
+## Install the core and firmware
 
-- /_Devices/DX7*.rbf
-- /games/DX7/boot0.rom
-- /games/DX7/boot1.rom
-- a .syx voice bank
+You need a DX7 RBF, your own MAME `dx7.zip` and a standard Yamaha DX7 32-voice SysEx bank (`.syx`). Yamaha firmware is not included.
 
-| File      | Contents                           | Size  | MD5                              |
-| --------- | ---------------------------------- | ----- | -------------------------------- |
-| boot0.rom | firmware v1.8 (`ig11469.ic14`)     | 16384 | 6580f668fa67e63c22ad2617a0aaebd7 |
-| boot1.rom | sub-CPU ROM (`hd6805s1p-a33.ic13`) | 2048  | 6a28bd646f9dd2bda483fb4d62009f0a |
+1. Put `dx7.zip` in the repository root. Open a terminal there and run the [firmware extraction script](tools/make_boot_roms.py) with Python 3.
 
-To make both from MAME's dx7.zip: 
+   | System | Command |
+   | --- | --- |
+   | Windows | `python tools/make_boot_roms.py dx7.zip` |
+   | Linux or macOS | `python3 tools/make_boot_roms.py dx7.zip` |
 
-| OS      | Command                                   |
-|---------|-------------------------------------------|
-| Windows | `python tools/make_boot_roms.py dx7.zip`  |
-| Linux   | `python3 tools/make_boot_roms.py dx7.zip` |
+2. Copy the RBF to `/_Devices/` on the MiSTer SD card. Create `/games/DX7/` and copy **both** generated ROMs and your `.syx` bank there.
+
+   ```text
+   /_Devices/DX7_YYYYMMDD.rbf
+   /games/DX7/boot0.rom
+   /games/DX7/boot1.rom
+   /games/DX7/ROM1A.syx
+   ```
+
+   Keep the two ROM filenames exactly as shown. The RBF date and bank name are examples.
+
+The script checks the contents of each ZIP entry by MD5, so renamed dumps work. It writes both files to the current directory unless you supply an output folder after `dx7.zip`. If it reports a missing dump or an MD5 mismatch, check your set against these values.
+
+| Output | Firmware | Bytes | MD5 |
+| --- | --- | ---: | --- |
+| `boot0.rom` | Main CPU v1.8 (`ig11469.ic14`) | 16384 | `6580f668fa67e63c22ad2617a0aaebd7` |
+| `boot1.rom` | Sub-CPU (`hd6805s1p-a33.ic13`) | 2048 | `6a28bd646f9dd2bda483fb4d62009f0a` |
+
+## Get your first sound
+
+1. Launch DX7 from **Devices** and press `F12` to open the MiSTer on-screen display (OSD).
+2. Turn **Auto-load Startup Bank** **On**, then choose **Select Startup Bank** and pick your `.syx` file. A successful import replaces all 32 internal voices and restarts the synth.
+3. Set **Interface → Play**. Choose **Save Settings** to start with this bank and interface next time.
+4. Close the OSD. Press **Right** to select a voice, then hold `Q` for middle C. Try `Q`, `E` and `T` together for a C major chord. No MIDI equipment is needed.
+
+Auto-load defaults to **Off**. MiSTer remembers the selected path even when auto-load is off. Turning it on takes effect at the next launch. To load immediately, select the file again with auto-load on. Use a complete 4,104-byte DX7 bank with a valid checksum. A missing file, a single voice or an invalid bank will leave the bank unloaded. Startup loading bypasses memory protection and SysEx receive settings.
+
+## Play mode
+
+**Interface → Play** turns the PC keyboard into a two-octave musical keyboard. The screen lists all 32 internal voices and highlights the current sound. Each `#` marks an active note gate. MIDI remains active, so you can also browse sounds with the arrow keys while playing a MIDI keyboard.
+
+| Keys | Action |
+| --- | --- |
+| Left / Right | Previous / next internal voice, wrapping at 1 and 32 |
+| Up / Down | Shift the keyboard one octave, from −1 to +2 |
+| `Z S X D C V G B H N J M ,` | Lower octave, starting at MIDI note 48 by default |
+| `Q 2 W 3 E R 5 T 6 Y 7 U I` | Upper octave, starting at middle C by default |
+
+The two rows overlap at middle C (`,` and `Q`). Octave changes affect new notes. Switching interfaces releases held PC notes and resets the octave. **Changing voices can discard unsaved edits.**
+
+Below the voices, **PB** shows pitch bend (064 at center), **MW** mod wheel (CC1), **FC** foot controller (CC4), **BC** breath (CC2) and **AT** channel aftertouch. These show the firmware input values from 000 to 127 even when a controller has no audible assignment. Sustain (CC64) has a separate on/off indicator.
+
+## Panel and Editor
+
+Choose **Interface → Panel and Editor** (the default) in the OSD. Press `F10` to switch between the two key layouts. Check the **Panel** or **Editor** label at the top of the screen before using the function keys. In both layouts the PC keyboard controls the synth and you can play notes over MIDI.
+
+### Panel keys
+
+Press `F6` for internal memory, then press a voice button. For example, `F6` then `Q` selects voice 9. In Edit and Function the same 32 buttons select parameters.
+
+| Keys | DX7 panel controls |
+| --- | --- |
+| `1 2 3 4 5 6 7 8` | Buttons 1–8 |
+| `Q W E R T Y U I` | Buttons 9–16 |
+| `A S D F G H J K` | Buttons 17–24 |
+| `Z X C V B N M ,` | Buttons 25–32 |
+| `F1` | Store |
+| `F2` / `F3` | Memory Protect, internal / cartridge |
+| `F4` / `F5` | Operator Select / Edit |
+| `F6` / `F7` | Memory, internal / cartridge |
+| `F8` | Function |
+| `-` / `=` | No (−1) / Yes (+1) |
+| Hold `[` / `]` | Move the data entry slider down / up |
+
+### Editor keys
+
+The **Directory** lists the internal voices. To choose one, switch to Panel with `F10`, select it with `F6` and a voice button, then press `F10` again. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento.
+
+| Keys | Action |
+| --- | --- |
+| `F1` | Switch between Directory and Edit |
+| `F2` in Edit | Switch between LFO and pitch envelope (Pitch EG) |
+| `Tab` | Open Function or return to the previous page |
+| `F7` / `F8` / `F9` in Function | Open Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
+| Arrow keys | Move between Edit parameters. Use Up / Down in Function |
+| `-` / `=` or `Home` / `Delete` | Decrease / increase by 1 |
+| `Page Down` / `Page Up` or `Insert` + `Home` / `Delete` | Decrease / increase by 10 |
+
+The editor presses DX7 panel buttons for you. Yellow marks the requested field and red marks the firmware's current selection. Allow time for the red cursor to catch up, especially after a large change.
+
+## Load a bank through MIDI
+
+Use this method for a one-time load or a raw 4,096-byte cartridge dump (`.rom` or `.bin`). It also works with a 32-voice `.syx` bank. In **Panel**, press the keys in sequence.
+
+1. Press `F2`, then `-` to set **Memory Protect Internal** to **Off**.
+2. Press `F8` for **Function**, then `8` twice and `=` to set **MIDI SYS INFO** to **AVAIL**.
+3. Press `F6` for internal memory.
+4. Press `F12`, choose **Send Voices to MIDI In** and select the bank.
+5. After the transfer, press `1` to select the first voice. The previous edit buffer may be silent until you select a voice.
 
 ## MIDI
 
@@ -58,54 +140,21 @@ In the eight factory banks checked, 238 of 256 slots have nonzero pitch modulati
 | ROM3B | 01, 02, 03, 04, 06, 08, 12 |
 | ROM4B | 15, 20, 21, 30, 31 |
 
-**Volume Boost** in the MiSTer OSD raises the output in 3 dB steps from 0 to +21 dB. The default is 0 dB. High settings can clip loud peaks.
+## Other MiSTer settings
 
-## Play mode
-
-Choose **Interface → Play** in the MiSTer OSD to see all 32 internal voices and play them from the PC keyboard. For a quick start, turn on **Auto-load Startup Bank** and choose a bank with **Select Startup Bank**. This replaces the internal voices and restarts the synth. Save settings to start in Play with that bank next time.
-
-| Keys | Action |
-| --- | --- |
-| Left / Right | Previous / next internal voice, wrapping at 1 and 32 |
-| Up / Down | Shift the keyboard one octave, from −1 to +2 |
-| `Z S X D C V G B H N J M ,` | Lower octave, starting at MIDI note 48 by default |
-| `Q 2 W 3 E R 5 T 6 Y 7 U I` | Upper octave, starting at middle C by default |
-
-MIDI stays active. The highlighted row follows the selected voice and each `#` shows a gated voice. Switching interfaces releases the PC notes and resets the octave. Selecting another voice can discard unsaved edits.
-
-Below the voices, **PB** shows pitch bend (064 at center), **MW** mod wheel (CC1), **FC** foot controller (CC4), **BC** breath (CC2) and **AT** channel aftertouch. These show the firmware input values from 000 to 127 even when a controller has no audible assignment. Sustain (CC64) has a separate on/off indicator.
-
-**Panel and Editor** remains the default. Switch back to it for the original DX7 controls and use `F10` to toggle between panel and editor keys.
-
-## Load a voice bank
-
-For manual MIDI loading, select **Interface → Panel and Editor** and use the panel keys.
-
-The PC keyboard is the front panel: `1`-`8`, `Q`-`I`, `A`-`K`, `Z`-`,` are voice buttons 1-32, `F1`-`F8` the mode buttons, `-`/`=` NO/YES, `[`/`]` the data slider. 
-
-1. `F2` `-` (MEMORY PROTECT INTERNAL > set MEMORY PROTECT INTERNAL to OFF)
-2. `F8` `8` `8` `=` (EDIT > MIDI > SYS INFO > set SYS INFO to AVAIL)
-3. `F6` (INTERNAL VOICE)
-4. Access the MiSTer OSD (`F12`) > Send Voices to MIDI In > select .syx
-
-After loading a bank, press e.g. `1` to play voice 1 (otherwise you just get a silent, empty voice).
-
-### Load a bank at startup
-
-In the MiSTer OSD, choose **Select Startup Bank** and select a standard Yamaha DX7 32-voice `.syx` file. MiSTer remembers the selected path. Turn **Auto-load Startup Bank** on and choose **Save Settings**. On the next RBF launch, the core imports the bank directly into the 32 internal voice slots. The file can have any `.syx` name, including `boot.syx`.
-
-Auto-load defaults to **Off**. MiSTer remembers the selection even while auto-load is off. If auto-load is off or the file is missing or invalid, no bank is imported. Turning auto-load on takes effect on the next core launch. To apply it immediately, turn it on and select the file again. A successful import replaces the internal bank and restarts the synth without requiring changes to the DX7's memory protect or SysEx receive settings.
-
-For a manual SysEx load with auto-load off, follow the panel steps above and select the file with **Send Voices to MIDI In**.
+- **Video** selects 240p (15 kHz) or 480p (31 kHz).
+- **User Port MIDI In** enables a MIDI receiver on the MiSTer user port. Leave it off for USB alone.
+- **Volume Boost** raises the output in 3 dB steps from 0 to +21 dB. The default is 0 dB. High settings can clip loud peaks.
 
 ## License
 
-Copyright (C) 2026 Elle Ball. This core is free software under the GNU General Public License, version 2 or (at your option) any later version; see [LICENSE](LICENSE). The MiSTer framework in sys/ keeps its authors' copyright under the same licence, and rtl/pll* is Altera-generated IP.
+Copyright (C) 2026 Elle Ball. This core is free software under the [GNU General Public License](LICENSE), version 2 or (at your option) any later version. The MiSTer framework in sys/ keeps its authors' copyright under the same licence, and rtl/pll* is Altera-generated IP.
 
 No Yamaha firmware is included or built into the core: boot0.rom and boot1.rom are supplied by the user and loaded at run time.
 
 ## Credits
 
+- The first MiSTer version was a port of TU Berlin's [RISC-V SoC FM synthesizer (`soc-riscv-synth`)](https://git.tu-berlin.de/timholzhey/soc-riscv-synth) by Tim Holzhey, Dennis Ries, Sebastian Kasch and Vladyslav Sorokin. Their FPGA design and Tim Holzhey's [DX7 C reference implementation](https://github.com/timholzhey/dx7-synthesizer) provided the starting point for getting sound working on MiSTer.
 - Ken Shirriff's die readouts of the YM21280 OPS ("DX7 reverse-engineering", parts II-IV): the log-sine, exponential and algorithm ROMs in rtl/mem/ops_*.hex (tools/gen_ops_roms.py).
 - Raph Levien's measurements of the DX7 envelope generator, as published in msfa (Apache-2.0), and the measured hold times, detune curve and amp mod scaling from Dexed (GPL-3.0): the EGS constants in rtl/sound/dx7_egs.sv and sim/egs_model.py.
 - MAME's dx7 driver, used as a reference for the memory map and CPU cycle counts.
