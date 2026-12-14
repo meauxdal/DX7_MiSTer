@@ -29,7 +29,24 @@ Plug in the USB MIDI keyboard first, then in the MiSTer OSD set UART mode to MID
 
 **Volume Boost** in the MiSTer OSD raises the output in 3 dB steps from 0 to +21 dB. The default is 0 dB. High settings can clip loud peaks.
 
+## Play mode
+
+Choose **Interface → Play** in the MiSTer OSD to see all 32 internal voices and play them from the PC keyboard. For a quick start, turn on **Auto-load Startup Bank** and choose a bank with **Select Startup Bank**. This replaces the internal voices and restarts the synth. Save settings to start in Play with that bank next time.
+
+| Keys | Action |
+| --- | --- |
+| Left / Right | Previous / next internal voice, wrapping at 1 and 32 |
+| Up / Down | Shift the keyboard one octave, from −1 to +2 |
+| `Z S X D C V G B H N J M ,` | Lower octave, starting at MIDI note 48 by default |
+| `Q 2 W 3 E R 5 T 6 Y 7 U I` | Upper octave, starting at middle C by default |
+
+MIDI stays active. The highlighted row follows the selected voice and each `#` shows a gated voice. Switching interfaces releases the PC notes and resets the octave. Selecting another voice can discard unsaved edits.
+
+**Panel and Editor** remains the default. Switch back to it for the original DX7 controls and use `F10` to toggle between panel and editor keys.
+
 ## Load a voice bank
+
+For manual MIDI loading, select **Interface → Panel and Editor** and use the panel keys.
 
 The PC keyboard is the front panel: `1`-`8`, `Q`-`I`, `A`-`K`, `Z`-`,` are voice buttons 1-32, `F1`-`F8` the mode buttons, `-`/`=` NO/YES, `[`/`]` the data slider. 
 

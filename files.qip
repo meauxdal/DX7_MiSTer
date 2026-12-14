@@ -8,6 +8,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/hd44780.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_main.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_boot_bank.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_video.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_play_display.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_play_keys.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_editor.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_panel_kbd.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/syx_stream.sv

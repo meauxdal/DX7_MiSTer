@@ -22,6 +22,7 @@ module dx7_video (
 	input  logic        clk,              // 50 MHz
 	input  logic        tv15k,
 	output logic        ce_pix,
+	output wire [9:0]   x, y,
 	output logic        hs, vs, de,
 	output logic [7:0]  r, g, b,
 	output logic        vblank,           // below the visible page
@@ -68,8 +69,8 @@ module dx7_video (
 	end
 	assign ce_pix = ce;
 
-	wire [9:0] y = tv15k ? {vc[8:0], 1'b0} : vc;
-	wire [9:0] x = hc;
+	assign y = tv15k ? {vc[8:0], 1'b0} : vc;
+	assign x = hc;
 	wire vis = (x < 10'd640) && (y < 10'd480);
 	assign vblank = tv15k ? vc >= 10'd240 : vc >= 10'd480;
 

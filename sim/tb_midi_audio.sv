@@ -147,6 +147,76 @@ module tb_system;
 		$display("%s: %0.2f Hz (peak %0d)", stage, hz, peak);
 	endtask
 
+	task automatic play_key(input logic [9:0] event_code);
+		@(negedge clk);
+		ps2_key = {~ps2_key[10], event_code};
+		#1us;
+	endtask
+
+	task automatic capture_play();
+		int fd, pixels;
+		@(posedge dut.vs);
+		fd = $fopen("sim/out/midi/play.ppm", "wb");
+		$fwrite(fd, "P6\n640 480\n255\n");
+		pixels = 0;
+		while (pixels < 640 * 480) begin
+			@(posedge clk);
+			if (dut.ce_pix && dut.de) begin
+				$fwrite(fd, "%c%c%c", dut.VGA_R, dut.VGA_G, dut.VGA_B);
+				pixels++;
+			end
+		end
+		$fclose(fd);
+	endtask
+
+	task automatic check_play();
+		status[17] = 1;
+		#20ms;
+		if (dut.program_no != 0 || dut.play_display.algorithm != 31)
+			$fatal(1, "Play screen did not read the current voice");
+		play_key(10'h235); // Y = A4
+		#20ms;
+		check_pitch("Play Y", 440.0);
+		play_key(10'h375); // up
+		play_key(10'h175);
+		play_key(10'h235); // autorepeat must not retrigger
+		play_key(10'h035);
+		#25ms;
+		check_silence("release after octave change");
+		play_key(10'h235);
+		#20ms;
+		check_pitch("Play Y up one octave", 880.0);
+		status[17] = 0;
+		#25ms;
+		check_silence("leaving Play");
+		play_key(10'h035);
+		play_key(10'h203); // Panel F5 = EDIT
+		#50ms;
+		play_key(10'h003);
+		#50ms;
+		if (dut.board.ram['h10A1] != 1) $fatal(1, "Panel EDIT failed");
+		status[17] = 1;
+		status[16] = 1;
+		#20ms;
+		play_key(10'h374); // right
+		play_key(10'h174);
+		#200ms;
+		if (dut.program_no != 1 || dut.board.ram['h1091] != "B")
+			$fatal(1, "Right did not select BRASS 1, program %d", dut.program_no);
+		capture_play();
+		play_key(10'h36B); // left
+		play_key(10'h16B);
+		#120ms;
+		if (dut.program_no != 0) $fatal(1, "Left did not return to voice 1");
+		send_note(8'h90, 69, 100);
+		#10ms;
+		check_pitch("MIDI in Play", 440.0);
+		send_note(8'h80, 69, 64);
+		#20ms;
+		check_silence("MIDI release in Play");
+		$display("PASS: Play keyboard, octave, release, mode switch and voice selection");
+	endtask
+
 	initial begin
 		int fd, n;
 		if ($test$plusargs("volume_boost")) begin
@@ -225,6 +295,10 @@ module tb_system;
 	if (dut.ops.areg[0] != 8'hF8 || !dut.midi_rx)
 		$fatal(1, "Firmware did not activate the test patch or MIDI RX is low");
 		$display("Firmware booted with the test patch");
+		if ($test$plusargs("play")) begin
+			check_play();
+			$finish;
+		end
 
 		check_silence("idle");
 		send_note(8'h91, 69, 100);

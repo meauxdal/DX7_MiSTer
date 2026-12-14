@@ -53,6 +53,7 @@ assign BUTTONS = 0;
 `include "build_id.v"
 localparam CONF_STR = {
 	"DX7;UART31250,MIDI31250;",
+	"O[17],Interface,Panel and Editor,Play;",
 	"-;",
 	"F1,SYXROMBIN,Send Voices to MIDI In;",
 	"O[12],Auto-load Startup Bank,Off,On;",
@@ -232,7 +233,18 @@ syx_stream syx
 ///////////////////////   PANEL   ////////////////////////////////
 
 wire [47:0] sw_kbd, sw_ed;
-wire [47:0] sw = sw_kbd | sw_ed;
+wire play = status[17];
+wire [47:0] sw_play;
+wire [47:0] sw = play ? sw_play : sw_kbd | sw_ed;
+wire [60:0] key_brk, key_mk;
+wire signed [2:0] octave;
+wire [4:0] program_no;
+wire need_int;
+dx7_play_keys play_keys (
+	.clk(clk_sys), .reset(reset), .en(play && sub_ok && rom_ok),
+	.ps2_key(ps2_key), .program_no(program_no), .need_int(need_int),
+	.octave(octave), .brk(key_brk), .mk(key_mk), .sw(sw_play)
+);
 wire  [7:0] slider;
 
 // F10 hands the PC keyboard to the on-screen editor and back.
@@ -240,13 +252,13 @@ reg kbd_ed = 0;
 reg ps2_t;
 always @(posedge clk_sys) begin
 	ps2_t <= ps2_key[10];
-	if (ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h209)
+	if (!play && ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h209)
 		kbd_ed <= ~kbd_ed;
 end
 
 dx7_panel_kbd panel
 (
-	.clk(clk_sys), .reset(reset), .ps2_key(ps2_key), .en(~kbd_ed),
+	.clk(clk_sys), .reset(reset), .ps2_key(ps2_key), .en(!play && !kbd_ed),
 	.sw(sw_kbd), .slider(slider)
 );
 
@@ -268,6 +280,7 @@ wire [7:0] lcd_dd_q, led_l, led_r;
 wire [5:0] lcd_cg_a;
 wire [4:0] lcd_cg_q;
 wire [12:0] ed_a;                      // editor's RAM read port
+wire [12:0] play_a;
 wire  [7:0] ed_q;
 wire       lcd_on, lcd_cursor, lcd_blink;
 wire       egs_we, ops_we;
@@ -282,7 +295,7 @@ dx7_main board
 	.rom_a(ioctl_addr[13:0]), .rom_d(ioctl_dout),
 	.bank_we(bank_we), .bank_a(bank_addr), .bank_d(bank_data),
 
-	.kbd_brk({61{1'b1}}), .kbd_mk(61'd0), .sw(sw), .adc(adc),
+	.kbd_brk(key_brk), .kbd_mk(key_mk), .sw(sw), .adc(adc),
 	.pedal_n(2'b11),
 
 	.midi_in(midi_rx), .midi_out(midi_tx),
@@ -292,7 +305,7 @@ dx7_main board
 	.lcd_on(lcd_on), .lcd_cursor(lcd_cursor), .lcd_blink(lcd_blink),
 	.lcd_cursor_idx(lcd_cursor_idx),
 	.led_r(led_r), .led_l(led_l),
-	.ed_a(ed_a), .ed_q(ed_q),
+	.ed_a(play ? play_a : ed_a), .ed_q(ed_q),
 
 	.egs_we(egs_we), .ops_we(ops_we), .snd_a(snd_a), .snd_d(snd_d), .volume(),
 	.dbg_pc()
@@ -307,6 +320,7 @@ wire signed [15:0] ops_sample;
 wire [13:0] egs_f;
 wire [11:0] egs_ec;
 wire        egs_kon;
+wire [15:0] gates;
 wire        test_tone = status[11];
 wire        tone_slot = ops_slot[3:0] == 4'd0;
 
@@ -314,7 +328,7 @@ dx7_egs egs
 (
 	.clk(clk_sys), .reset(reset), .ce(ce_ops),
 	.we(egs_we), .addr(snd_a), .data(snd_d), .slot(ops_slot),
-	.f(egs_f), .ec(egs_ec), .kon(egs_kon)
+	.f(egs_f), .ec(egs_ec), .kon(egs_kon), .gate(gates)
 );
 
 dx7_ops ops
@@ -359,7 +373,7 @@ end
 
 reg [4:0] ed_reset_cnt = 5'd31;
 always @(posedge clk_sys)
-	if (RESET | status[0] | buttons[1]) ed_reset_cnt <= 5'd31;
+	if (RESET | status[0] | buttons[1] | play) ed_reset_cnt <= 5'd31;
 	else if (ed_reset_cnt) ed_reset_cnt <= ed_reset_cnt - 5'd1;
 
 wire  [7:0] scr_ch, scr_at;
@@ -380,10 +394,19 @@ dx7_editor editor
 
 wire ce_pix, hs, vs, de;
 wire [7:0] r, g, b;
+wire [9:0] x, y;
+wire [23:0] play_rgb;
+dx7_play_display play_display (
+	.clk(clk_sys), .ce(ce_pix), .x(x), .y(y), .gate(gates),
+	.midi_act(LED_USER), .rom_ok(rom_ok && sub_ok), .octave(octave),
+	.addr(play_a), .q(ed_q), .cur_prog(program_no), .need_int(need_int),
+	.rgb(play_rgb)
+);
 
 dx7_video video
 (
 	.clk(clk_sys), .ce_pix(ce_pix), .hs(hs), .vs(vs), .de(de),
+	.x(x), .y(y),
 	.r(r), .g(g), .b(b), .vblank(vblank),
 	// 240p by default; MiSTer.ini forced_scandoubler=1 means "always
 	// 31 kHz", so it keeps 480p.
@@ -399,9 +422,7 @@ assign CE_PIXEL  = ce_pix;
 assign VGA_DE    = de;
 assign VGA_HS    = hs;
 assign VGA_VS    = vs;
-assign VGA_R     = r;
-assign VGA_G     = g;
-assign VGA_B     = b;
+assign {VGA_R, VGA_G, VGA_B} = play && de ? play_rgb : {r, g, b};
 
 // LED: MIDI in activity
 reg [21:0] led_t;

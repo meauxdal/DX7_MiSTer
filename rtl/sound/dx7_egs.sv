@@ -30,7 +30,8 @@ module dx7_egs (
 	input  logic [6:0]  slot,   // operator 6 first, 16 voices per operator
 	output logic [13:0] f,
 	output logic [11:0] ec,
-	output logic        kon
+	output logic        kon,
+	output logic [15:0] gate
 );
 	localparam logic signed [16:0] RATIO_BIAS = 17'sd960;
 	localparam logic signed [16:0] FIXED_BIAS = 17'sd1024;
@@ -70,7 +71,7 @@ module dx7_egs (
 	logic [3:0]  detune [6];
 	logic [7:0]  amp_mod;
 
-	logic [15:0] gate, key_pending, key_frame;
+	logic [15:0] key_pending, key_frame;
 	logic [95:0] on_req, off_req;
 
 	wire [3:0] voice = slot[3:0];
