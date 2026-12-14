@@ -133,14 +133,12 @@ module dx7_main (
 	wire  [12:0] ram_a = addr[12:0] - 13'h1000;      // $1000 -> 0
 	wire  [12:0] ram_port_a = bank_we ? {1'b0, bank_a} : ram_a;
 
-	// The firmware reads its work area before writing all of it; start
-	// from zero, as the FPGA's block RAM and the Python model do. (The
-	// real RAM is battery backed: NVRAM saving comes later.) Quartus
-	// stops constant loops at 5000 iterations, and M10K already powers up
-	// as zeros without an init file, so only the simulator runs this.
-	// synthesis translate_off
-	initial for (int i = 0; i < 8192; i++) ram[i] = 8'h00;
-	// synthesis translate_on
+	// Seed battery-backed Function RAM once at power-up. Zero range
+	// disables MIDI bend. Keep each loop below Quartus's 5000 limit.
+	initial begin
+		for (int i = 0; i < 4096; i++) ram[i] = 8'h00;
+		for (int i = 4096; i < 8192; i++) ram[i] = (i == 'h1328) ? 8'd2 : 8'd0;
+	end
 
 	always_ff @(posedge clk) begin
 		if (rom_we && !rom_sel)

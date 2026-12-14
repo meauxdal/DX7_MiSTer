@@ -147,6 +147,38 @@ module tb_system;
 		$display("%s: %0.2f Hz (peak %0d)", stage, hz, peak);
 	endtask
 
+	task automatic bend(input logic [13:0] value, input logic [3:0] channel = 0);
+		@(negedge clk);
+		send_byte({4'hE, channel});
+		send_byte({1'b0, value[6:0]});
+		send_byte({1'b0, value[13:7]});
+		#15ms;
+	endtask
+
+	task automatic check_bend();
+		bend(16383, 1);
+		check_pitch("Other channel", 440.0);
+		bend(16383);
+		check_pitch("Bend up", 493.88);
+		bend(0);
+		check_pitch("Bend down", 392.0);
+		bend(8192);
+		check_pitch("Bend centered", 440.0);
+		// Yamaha v1.8 Function range at $2328, with step zero.
+		dut.board.ram['h1328] = 12;
+		bend(16383);
+		check_pitch("Octave up", 880.0);
+		bend(0);
+		check_pitch("Octave down", 220.0);
+		dut.board.ram['h1328] = 0;
+		bend(16383);
+		check_pitch("Bend disabled", 440.0);
+		send_note(8'h80, 69, 64);
+		#15ms;
+		check_silence("Bend release");
+		$display("PASS: MIDI pitch bend");
+	endtask
+
 	task automatic play_key(input logic [9:0] event_code);
 		@(negedge clk);
 		ps2_key = {~ps2_key[10], event_code};
@@ -307,6 +339,10 @@ module tb_system;
 		send_note(8'h90, 69, 100);
 		#5ms;
 		check_pitch("MIDI A4", 440.0);
+		if ($test$plusargs("bend")) begin
+			check_bend();
+			$finish;
+		end
 		send_note(8'h80, 69, 64);
 		#15ms;
 		check_silence("MIDI Note Off");

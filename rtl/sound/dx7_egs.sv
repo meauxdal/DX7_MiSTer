@@ -62,7 +62,7 @@ module dx7_egs (
 	logic [7:0]  op_high [6];
 	logic [5:0]  fixed_mode;
 	logic [7:0]  mod_high;
-	logic signed [13:0] pitch_mod;
+	logic signed [11:0] pitch_mod;
 	logic [7:0]  total_level [96];
 	logic [5:0]  eg_rate [24];
 	logic [5:0]  eg_level [24];
@@ -374,7 +374,9 @@ module dx7_egs (
 				end else if (addr == 8'hF2) begin
 					mod_high <= data;
 				end else if (addr == 8'hF3) begin
-					pitch_mod <= $signed({mod_high, data[7:2]});
+					// Yamaha v1.8 writes +/- $4000 per octave at F2/F3
+					// (12-semitone bend). Convert signed Q14 to OPS Q10.
+					pitch_mod <= $signed({mod_high, data[7:4]});
 				end
 			end
 		end

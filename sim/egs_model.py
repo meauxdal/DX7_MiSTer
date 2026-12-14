@@ -141,8 +141,8 @@ class Egs:
         elif a == 0xF2:
             self.mod_high = d
         elif a == 0xF3:
-            pm = (self.mod_high << 6) | (d >> 2)
-            self.pitch_mod = pm - (1 << 14) if pm & (1 << 13) else pm
+            pm = (self.mod_high << 8) | d
+            self.pitch_mod = (pm - 65536 if pm & 32768 else pm) >> 4
 
     def freq(self, s):
         v, op = s & 15, s >> 4
@@ -278,9 +278,9 @@ def gen():
         # amp mod and pitch mod as the firmware's LFO would move them
         for i in range(n // 50):
             w(0xF0, rnd.randint(0, depth))
-            pm = rnd.randint(-300, 300) & 0x3FFF
-            w(0xF2, pm >> 6)
-            w(0xF3, (pm & 63) << 2)
+            pm = rnd.randint(-4800, 4800) & 0xFFFF
+            w(0xF2, pm >> 8)
+            w(0xF3, pm & 255)
             out.append("R 50")
 
     # 1. a fast patch: all voices on, staggered, then off
