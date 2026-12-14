@@ -7,6 +7,7 @@
 # Pass +volume_boost to check gain and clipping at the core audio outputs.
 # Pass +play to test the PC keyboard and save sim/out/midi/play.ppm.
 # Pass +bend to check MIDI pitch bend on a held note.
+# Pass +wheel to check CC1 vibrato and capture Play controller values.
 set -eu
 cd "$(dirname "$0")/.."
 out=sim/out/midi

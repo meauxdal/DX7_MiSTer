@@ -133,11 +133,18 @@ module dx7_main (
 	wire  [12:0] ram_a = addr[12:0] - 13'h1000;      // $1000 -> 0
 	wire  [12:0] ram_port_a = bank_we ? {1'b0, bank_a} : ram_a;
 
-	// Seed battery-backed Function RAM once at power-up. Zero range
-	// disables MIDI bend. Keep each loop below Quartus's 5000 limit.
+	// Seed battery-backed Function RAM once at power-up.
+	// Keep each loop below Quartus's 5000 limit.
 	initial begin
 		for (int i = 0; i < 4096; i++) ram[i] = 8'h00;
-		for (int i = 4096; i < 8192; i++) ram[i] = (i == 'h1328) ? 8'd2 : 8'd0;
+		for (int i = 4096; i < 8192; i++) begin
+			case (i)
+				'h1328: ram[i] = 8'd2;  // bend range in semitones
+				'h132E: ram[i] = 8'd1;  // wheel assigned to pitch only
+				'h1336: ram[i] = 8'd50; // wheel range (0..99)
+				default: ram[i] = 8'd0;
+			endcase
+		end
 	end
 
 	always_ff @(posedge clk) begin

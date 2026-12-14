@@ -31,6 +31,21 @@ Use the pitch wheel on the same MIDI channel as your notes (channel 1 by default
 
 To change the range, select **Panel and Editor**, use `F10` if needed to enter Editor, then press `Tab` for Function. Select **Pitch Bend Range** with the arrow keys and adjust with `-` or `=`. Leave **Pitch Bend Step** at 0 for smooth bends. A range of 0 disables bending, and a nonzero Step forces a 12-semitone range.
 
+The **mod wheel** (CC1) starts at range 50 with Pitch on, Amplitude and EG Bias off. These are global Function settings. Each voice sets its own LFO speed and pitch modulation sensitivity. In Panel, press `F8` for Function, then `A` for range, `S` for pitch, `D` for amplitude or `F` for EG bias. Adjust with `-` or `=`. Press `F6` to return to internal voices.
+
+To check the wheel, select **ROM1A 02 BRASS 2**, hold a note and sweep CC1 from 0 to 127 and back. Listen for vibrato that deepens and then stops. **ROM2B 02 SYN-LEAD 3** has higher sensitivity. Both start with zero automatic pitch modulation. With **ROM1A 31 TRAIN**, the wheel reading should still move but pitch sensitivity is zero.
+
+In the eight factory banks checked, 238 of 256 slots have nonzero pitch modulation sensitivity. The following slots have **zero** sensitivity. All other slots can respond to pitch modulation, though short notes and voices with strong automatic modulation can make the change hard to hear.
+
+| Bank | Voice numbers with no wheel vibrato |
+| --- | --- |
+| ROM1A | 31 |
+| ROM1B, ROM2A, ROM4A | None |
+| ROM2B | 07, 22, 31 |
+| ROM3A | 02, 09 |
+| ROM3B | 01, 02, 03, 04, 06, 08, 12 |
+| ROM4B | 15, 20, 21, 30, 31 |
+
 **Volume Boost** in the MiSTer OSD raises the output in 3 dB steps from 0 to +21 dB. The default is 0 dB. High settings can clip loud peaks.
 
 ## Play mode
@@ -45,6 +60,8 @@ Choose **Interface → Play** in the MiSTer OSD to see all 32 internal voices an
 | `Q 2 W 3 E R 5 T 6 Y 7 U I` | Upper octave, starting at middle C by default |
 
 MIDI stays active. The highlighted row follows the selected voice and each `#` shows a gated voice. Switching interfaces releases the PC notes and resets the octave. Selecting another voice can discard unsaved edits.
+
+Below the voices, **PB** shows pitch bend (064 at center), **MW** mod wheel (CC1), **FC** foot controller (CC4), **BC** breath (CC2) and **AT** channel aftertouch. These show the firmware input values from 000 to 127 even when a controller has no audible assignment. Sustain (CC64) has a separate on/off indicator.
 
 **Panel and Editor** remains the default. Switch back to it for the original DX7 controls and use `F10` to toggle between panel and editor keys.
 

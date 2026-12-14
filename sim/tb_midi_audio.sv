@@ -155,6 +155,37 @@ module tb_system;
 		#15ms;
 	endtask
 
+	task automatic wheel(input logic [7:0] value, input bit moving);
+		int lo, hi, prev, last_edge, shortest, longest, cycles;
+		send_note(8'hB0, 1, value);
+		#20ms;
+		lo = 2048; hi = -2048;
+		// Average over 12 periods to resolve shallow vibrato despite sample rounding.
+		prev = 0; cycles = 0; last_edge = -1; shortest = 9999; longest = 0;
+		for (int i = 0; i < 14000; i++) begin
+			@(negedge clk);
+			while (!dut.ops.sample_stb) @(negedge clk);
+			if (32'(dut.egs.pitch_mod) < lo) lo = 32'(dut.egs.pitch_mod);
+			if (32'(dut.egs.pitch_mod) > hi) hi = 32'(dut.egs.pitch_mod);
+			if (i != 0 && prev <= 0 && audio_l > 0) begin
+				cycles++;
+				if (cycles == 1) last_edge = i;
+				if (cycles == 13) begin
+					if (i-last_edge < shortest) shortest = i-last_edge;
+					if (i-last_edge > longest) longest = i-last_edge;
+					cycles = 1;
+					last_edge = i;
+				end
+			end
+			prev = 32'(audio_l);
+		end
+		$display("CC1 %0d raw %0d range %0d flags %0d pitch %0d..%0d periods %0d..%0d",
+			value, dut.board.ram['h1337], dut.board.ram['h1336], dut.board.ram['h132e],
+			lo, hi, shortest, longest);
+		if (dut.board.ram['h1337] != value << 1 || (hi-lo > 2) != moving ||
+		    (longest-shortest > 2) != moving || longest == 0) $fatal(1, "CC1 response");
+	endtask
+
 	task automatic check_bend();
 		bend(16383, 1);
 		check_pitch("Other channel", 440.0);
@@ -304,7 +335,8 @@ module tb_system;
 		end
 		for (int i = 0; i < 4096; i++) dut.board.ram[i] = bank[i + 6];
 		for (int i = 0; i < 128; i++) begin
-			dut.board.ram[i + 128] = bank[i + 6]; // BRASS 1 at MIDI program 1
+			// Keep ROM1A BRASS 2 for the wheel test.
+			if (!$test$plusargs("wheel")) dut.board.ram[i + 128] = bank[i + 6];
 			dut.board.ram[i] = 0;
 		end
 		// Slot 1: algorithm 32, only operator 1 audible, 1.00 ratio.
@@ -319,6 +351,10 @@ module tb_system;
 		for (int i = 106; i < 110; i++) dut.board.ram[i] = 50;
 		dut.board.ram[110] = 31;
 		dut.board.ram[111] = 8'd8; // oscillator key sync
+		if ($test$plusargs("wheel")) begin
+			// Use ROM1A BRASS 2 LFO settings on the single audible sine.
+			for (int i = 112; i <= 116; i++) dut.board.ram[i] = bank[6+128+i];
+		end
 		dut.board.ram[117] = 24;   // no transpose
 		for (int i = 118; i < 128; i++) dut.board.ram[i] = " ";
 		dut.board.ram[118] = "A";
@@ -339,6 +375,48 @@ module tb_system;
 		send_note(8'h90, 69, 100);
 		#5ms;
 		check_pitch("MIDI A4", 440.0);
+		if ($test$plusargs("wheel")) begin
+			send_note(8'hB1, 1, 127);
+			#10ms;
+			if (dut.board.ram['h1337] != 0) $fatal(1, "Accepted channel 2 CC1");
+			wheel(127, 1);
+			status[17] = 1;
+			status[16] = 1; // capture one 480p frame
+			send_note(8'hB0, 4, 9);
+			send_note(8'hB0, 2, 73);
+			send_byte(8'hD0);
+			send_byte(105);
+			wheel(100, 1);
+			if (dut.play_display.bend != 64 || dut.play_display.wheel != 100 ||
+			    dut.play_display.foot != 9 || dut.play_display.breath != 73 ||
+			    dut.play_display.pressure != 105) $fatal(1, "Play controller readouts");
+			wheel(0, 0);
+			send_note(8'h80, 69, 0);
+			#15ms;
+			send_byte(8'hC0);
+			send_byte(1);
+			#40ms;
+			send_note(8'h90, 69, 100);
+			#50ms;
+			if (dut.program_no != 1 || dut.egs.gate == 0 || dut.egs.pitch_mod != 0)
+				$fatal(1, "Expected BRASS 2 with no automatic vibrato");
+			send_note(8'hB0, 1, 127);
+			#20ms;
+			capture_play();
+			begin
+				int lo, hi;
+				lo = 2048; hi = -2048;
+				repeat (250) begin
+					#1ms;
+					if (32'(dut.egs.pitch_mod) < lo) lo = 32'(dut.egs.pitch_mod);
+					if (32'(dut.egs.pitch_mod) > hi) hi = 32'(dut.egs.pitch_mod);
+				end
+				$display("BRASS 2 CC1 127 pitch %0d..%0d", lo, hi);
+				if (lo >= 0 || hi <= 0) $fatal(1, "No BRASS 2 vibrato");
+			end
+			$display("PASS: MIDI mod wheel");
+			$finish;
+		end
 		if ($test$plusargs("bend")) begin
 			check_bend();
 			$finish;

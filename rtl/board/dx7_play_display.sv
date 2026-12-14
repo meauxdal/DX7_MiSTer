@@ -23,6 +23,7 @@ module dx7_play_display (
 	logic [4:0] algorithm;
 	logic [2:0] feedback;
 	logic [3:0] channel;
+	logic [6:0] bend, wheel, foot, breath, pressure;
 	logic sustain, editing, cartridge;
 	assign need_int = editing || cartridge;
 	logic [12:0] name_addr0;
@@ -36,7 +37,13 @@ module dx7_play_display (
 			644: begin channel <= q[3:0]; addr <= 13'h1F83; end
 			645: begin sustain <= q[0]; addr <= 13'h10A1; end
 			646: begin editing <= |q; addr <= 13'h10AF; end
-			647: cartridge <= |q;
+			// v1.8 doubles incoming MIDI values before storing them.
+			647: begin cartridge <= |q; addr <= 13'h132A; end
+			648: begin bend <= q[7:1]; addr <= 13'h1337; end
+			649: begin wheel <= q[7:1]; addr <= 13'h1339; end
+			650: begin foot <= q[7:1]; addr <= 13'h133B; end
+			651: begin breath <= q[7:1]; addr <= 13'h133D; end
+			652: pressure <= q[7:1];
 			default: ;
 		endcase
 	end
@@ -63,6 +70,7 @@ module dx7_play_display (
 	localparam logic [319:0] ROW3  = "  VOICE    :                            ";
 	localparam logic [319:0] ROW4  = "  ALGORITHM    FEEDBACK    MIDI CH      ";
 	localparam logic [319:0] ROW23 = "  VOICES                                ";
+	localparam logic [319:0] ROW24 = "  PB     MW     FC     BC     AT        ";
 	localparam logic [319:0] ROW25 = "  MIDI      SUSTAIN      OCTAVE         ";
 	localparam logic [319:0] ROW28 = "  KEYS Z-M Q-I PLAY  LEFT/RIGHT VOICE   ";
 	localparam logic [319:0] ROW29 = "       UP/DOWN OCTAVE                   ";
@@ -76,6 +84,8 @@ module dx7_play_display (
 	logic [4:0] lv;          // bank-list voice for this cell
 	logic [5:0] lc;          // column within the list entry
 	logic [15:0] d_lv, d_prog, d_alg, d_ch;
+	logic [6:0] controller;
+	logic [23:0] digits;
 
 	always_comb begin
 		ch0    = 8'h20;
@@ -90,6 +100,10 @@ module dx7_play_display (
 		d_alg    = dec2(7'(algorithm) + 7'd1);
 		d_ch     = dec2(7'(channel) + 7'd1);
 		d_lv     = 16'h2020;
+		controller = col < 12 ? bend : col < 19 ? wheel : col < 26 ? foot :
+		             col < 33 ? breath : pressure;
+		digits = controller >= 100 ? {"1", dec2(controller - 7'd100)} :
+		                             {"0", dec2(controller)};
 
 		// bank list: rows 6..21, entries at cols 2..14 and 21..33
 		if (row >= 5'd6 && row <= 5'd21 && ((col >= 6'd2 && col < 6'd15) || (col >= 6'd21 && col < 6'd34))) begin
@@ -125,6 +139,14 @@ module dx7_play_display (
 						ch0  = gate[4'(col - 6'd10)] ? 8'h23 : 8'h2E;
 						dim0 = !gate[4'(col - 6'd10)];
 					end
+				end
+				5'd24: begin
+					case (col)
+						5, 12, 19, 26, 33: ch0 = digits[23:16];
+						6, 13, 20, 27, 34: ch0 = digits[15:8];
+						7, 14, 21, 28, 35: ch0 = digits[7:0];
+						default: ch0 = sat(ROW24, col);
+					endcase
 				end
 				5'd25: begin
 					ch0 = sat(ROW25, col);
