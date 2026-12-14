@@ -33,6 +33,18 @@ To change the range, select **Panel and Editor**, use `F10` if needed to enter E
 
 The **mod wheel** (CC1) starts at range 50 with Pitch on, Amplitude and EG Bias off. These are global Function settings. Each voice sets its own LFO speed and pitch modulation sensitivity. In Panel, press `F8` for Function, then `A` for range, `S` for pitch, `D` for amplitude or `F` for EG bias. Adjust with `-` or `=`. Press `F6` to return to internal voices.
 
+**Foot control** (CC4) and **channel aftertouch** (channel pressure, D0 on channel 1) start with the same pitch-only settings as the wheel. **Breath control** (CC2) starts at range 0 with all assignments off. These settings apply across Panel, Editor and Play.
+
+| Controller | Panel after `F8` (Range / Pitch / Amplitude / EG Bias) | Editor after `Tab` | Play |
+| --- | --- | --- | --- |
+| Foot | `G` / `H` / `J` / `K` | `F7` | FC |
+| Channel aftertouch | `B` / `N` / `M` / `,` | `F8` | AT |
+| Breath | `Z` / `X` / `C` / `V` | `F9` | BC |
+
+In Editor, use Up/Down to select a field. Repeat the shortcut to return to Function. Adjust with `-` or `=` in either interface. Try **ROM1A 02 BRASS 2** for vibrato. Pitch requires nonzero range, Pitch on and voice pitch sensitivity. Amplitude and EG Bias depend on operator amplitude sensitivity. EG Bias can quiet the voice when the controller is at zero.
+
+**Sustain** (CC64) works independently of CC4. Set the pedal to send 127 down and 0 up. Yamaha v1.8 treats any nonzero value as down. Hold the pedal, release the keys, then lift the pedal to release the sustained notes. Play shows `*` while down and `-` while up.
+
 To check the wheel, select **ROM1A 02 BRASS 2**, hold a note and sweep CC1 from 0 to 127 and back. Listen for vibrato that deepens and then stops. **ROM2B 02 SYN-LEAD 3** has higher sensitivity. Both start with zero automatic pitch modulation. With **ROM1A 31 TRAIN**, the wheel reading should still move but pitch sensitivity is zero.
 
 In the eight factory banks checked, 238 of 256 slots have nonzero pitch modulation sensitivity. The following slots have **zero** sensitivity. All other slots can respond to pitch modulation, though short notes and voices with strong automatic modulation can make the change hard to hear.

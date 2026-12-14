@@ -14,7 +14,8 @@
 ; Edit page, play mode the Directory, and FUNCTION shows the Function page.
 ;
 ; F10 hands the PC keyboard to the editor (rows 0-1 say which).
-; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit,
+; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, and F7-F9
+; toggle controller settings in Function.
 ; the cursor keys move the Edit page cursor, and
 ; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
 ; by ten. The editor never writes the firmware's memory: it presses the
@@ -57,6 +58,8 @@ BENDRNG	equ	$2328			; pitch bend range, in semitones
 BENDSTEP equ	$2329			; 0 continuous, otherwise stepped
 MIDICH	equ	$2573			; M_MIDI_RX_CH, 0-15
 PORTIME	equ	$257D			; portamento time, 0-99
+FOOTF	equ	$2330			; foot controller assignments
+FOOTR	equ	$2338			; foot controller range
 ; the firmware CPU's on-chip RAM $80-$FF, copied to $3000-$307F
 FWRAM	equ	$3000-$80
 FW_KBD	equ	FWRAM+$94		; E24/E25 left (0) / right ($FF)
@@ -121,12 +124,13 @@ num	rmb	1			; voice number, BCD
 vno	rmb	1			; voice index 0-47
 cur	rmb	1			; current internal voice 0-31, $FF none
 fwok	rmb	1			; STAT bit 1 this frame
-shown	rmb	1			; (page << 2) | fwok | pitchview as laid out
+shown	rmb	1			; (page << 4) | (funcview << 2) | fwok | pitchview as laid out
 page	rmb	1			; 0 Directory, 1 Edit, 2 Function
 voicepg	rmb	1			; most recent Directory or Edit view
 prevmd	rmb	1			; INMODE last frame
 prevpar	rmb	1			; last edit parameter, $FF outside edit mode
 pitchview rmb	1			; block B: 0 LFO, 1 Pitch EG
+funcview rmb	1			; 0 general, 1 foot, 2 breath, 3 aftertouch
 arg	rmb	1			; value argument
 tmp	rmb	2
 dig	rmb	4			; decimal digits
@@ -158,6 +162,7 @@ reset:
 	clr	page
 	clr	voicepg
 	clr	pitchview
+	clr	funcview
 	clr	want
 	clr	pend
 	clr	injt
@@ -183,8 +188,15 @@ fr_w2:	jsr	keypoll
 fr_lay:	ldaa	page			; firmware there or not, other page:
 	asla
 	asla
+	asla
+	asla
 	oraa	fwok			; new layout
 	oraa	pitchview
+	ldab	funcview
+	aslb
+	aslb
+	stab	tmp
+	oraa	tmp
 	cmpa	shown
 	beq	fr_same
 	staa	shown
@@ -247,7 +259,18 @@ lay_pg:	tst	page
 lay_ed:	ldaa	page
 	cmpa	#PAGE_FUNC
 	bne	lay_voice
+	tst	funcview
+	bne	lay_ctrl
 	ldx	#t_func
+	bra	texts
+lay_ctrl:
+	ldx	#t_controller
+	bsr	texts
+	ldab	funcview
+	aslb
+	ldx	#titles-2
+	abx
+	ldx	0,x
 	bra	texts
 lay_voice:
 	ldx	#t_edhd
@@ -367,7 +390,9 @@ kp_ev:	ldab	KEYC
 	clr	insdn
 kp_end:	rts
 kp_dn:	bita	#1
-	bne	kp_ext
+	beq	kp_plain
+	jmp	kp_ext
+kp_plain:
 	cmpb	#$05			; F1: other page
 	bne	kp_f2
 	ldaa	voicepg
@@ -375,7 +400,7 @@ kp_dn:	bita	#1
 	jmp	setpage
 kp_f2:
 	cmpb	#$06			; F2: LFO / Pitch EG (Edit)
-	bne	kp_tab
+	bne	kp_controllers
 	ldaa	page
 	cmpa	#1
 	bne	kp_end
@@ -384,6 +409,27 @@ kp_f2:
 	staa	pitchview
 	ldaa	#BLOCKB
 	staa	target
+	jmp	mv_set
+kp_controllers:
+	ldaa	#1
+	cmpb	#$83			; F7 foot
+	beq	kp_ctrl
+	inca
+	cmpb	#$01			; F9 breath
+	beq	kp_ctrl
+	inca
+	cmpb	#$0A			; F8 aftertouch
+	bne	kp_tab
+kp_ctrl:
+	ldab	page
+	cmpb	#PAGE_FUNC
+	bne	kp_end
+	cmpa	funcview
+	bne	kp_view
+	clra
+kp_view:
+	staa	funcview
+	clr	target
 	jmp	mv_set
 kp_tab:	cmpb	#$0D			; Tab: open/close Function
 	bne	kp_mn
@@ -565,6 +611,7 @@ fb_end:	rts
 
 setfunc:
 	ldaa	#PAGE_FUNC
+	clr	funcview
 setpage:
 	cmpa	page
 	beq	fo_end
@@ -575,6 +622,7 @@ setpage:
 	stab	edtarget
 sp_save:
 	staa	page
+	clr	funcview
 	clr	want
 	clr	pend
 	clr	tries
@@ -606,6 +654,9 @@ fldptr:
 	bra	fp_offset
 fp_func:
 	ldx	#funfields
+	tst	funcview
+	beq	fp_offset
+	ldx	#ctrlfields
 fp_offset:
 	stx	fptr
 	ldaa	#12
@@ -626,7 +677,9 @@ findfw:
 	beq	ff_func
 	ldaa	INMODE
 	cmpa	#1
-	bne	ff_end
+	beq	ff_edit
+	jmp	ff_end
+ff_edit:
 	ldx	#fld_tab
 	clr	idx
 ff_lp:	ldaa	3,x
@@ -675,14 +728,29 @@ ff_func:
 	cmpa	#UI_FUNC
 	bne	ff_end
 	ldx	#funfields
-	clr	idx
+	tst	funcview
+	beq	ff_func_start
+	ldx	#ctrlfields
+	jsr	ctrl_offset
+	nega
+	adda	CURFUN
+	bra	ff_scan
+ff_func_start:
 	ldaa	CURFUN
+ff_scan:
+	clr	idx
 ff_fl:	cmpa	3,x
 	beq	ff_hit
 	ldab	#12
 	abx
 	inc	idx
 	ldab	idx
+	tst	funcview
+	beq	ff_six
+	cmpb	#4
+	bne	ff_fl
+	bra	ff_end
+ff_six:
 	cmpb	#NFUNFIELD
 	bne	ff_fl
 ff_end:	tst	want
@@ -693,7 +761,7 @@ ff_end:	tst	want
 	staa	target
 ff_ret:	rts
 
-; inject: one step a frame. A tap holds a switch for 3 frames and leaves
+; inject: one step a frame. A tap holds a switch for 3 frames (8 for FUNCTION) and leaves
 ; it up for 3; between taps the firmware's state is read again and the
 ; next button chosen: EDIT until in edit mode, OP SELECT until the right
 ; operator, the parameter's button until it (and its sub-parameter) is
@@ -753,7 +821,12 @@ ij_func:
 	cmpa	#UI_FUNC
 	bne	ij_fnkey
 	jsr	fldptr
-	ldaa	3,x
+	clra
+	tst	funcview
+	beq	ij_button
+	jsr	ctrl_offset
+ij_button:
+	adda	3,x
 	cmpa	CURFUN
 	bne	press
 	bra	ij_val
@@ -777,7 +850,13 @@ ij_done:
 press:	staa	injsw
 	oraa	#$80
 	staa	SWIO
+	cmpa	#SW_FUNC+$80		; let firmware finish entering Function before release
+	bne	short_tap
+	ldaa	#11
+	bra	tap_time
+short_tap:
 	ldaa	#6
+tap_time:
 	staa	injt
 	inc	tries
 	rts
@@ -786,6 +865,8 @@ press:	staa	injsw
 FUNC_COL equ	23			; room for the 16-character portamento label
 
 func_draw:
+	tst	funcview
+	bne	ctrl_draw
 	ldaa	#A_VAL
 	staa	attr
 	ldx	#pos(5,FUNC_COL)
@@ -830,6 +911,44 @@ fu_range:
 	jsr	put2
 	jmp	ev_cur
 
+; Four consecutive Function buttons per controller, starting at button 21.
+ctrl_offset:
+	ldaa	funcview
+	deca
+	asla
+	asla
+	rts
+
+ctrl_draw:
+	ldaa	#A_VAL
+	staa	attr
+	ldx	#pos(7,FUNC_COL)
+	stx	dst
+	ldab	funcview
+	aslb
+	ldx	#FOOTF-2
+	abx
+	ldaa	0,x
+	staa	tmp+1
+	ldaa	FOOTR-FOOTF,x
+	jsr	put2
+	ldx	#pos(9,FUNC_COL)
+	stx	dst
+	ldaa	tmp+1
+	anda	#1
+	jsr	put_onoff
+	ldx	#pos(11,FUNC_COL)
+	stx	dst
+	ldaa	tmp+1
+	anda	#2
+	jsr	put_onoff
+	ldx	#pos(13,FUNC_COL)
+	stx	dst
+	ldaa	tmp+1
+	anda	#4
+	jsr	put_onoff
+	jmp	ev_cur
+
 ; Same record layout as fld_tab; the unused operator/sub-parameter slots
 ; are skipped by Function selection.
 NFUNFIELD equ	6
@@ -846,6 +965,16 @@ funfields:
 	fcb	3,5,$FF,0,0,0,3,5,4,4	; F6 glissando
 	fdb	pos(15,FUNC_COL)
 	fcb	2,6,$FF,0,0,0,4,5,5,5	; F7 portamento time
+
+ctrlfields:
+	fdb	pos(7,FUNC_COL)
+	fcb	2,20,$FF,0,0,0,0,1,0,0	; Foot range, Function button 21
+	fdb	pos(9,FUNC_COL)
+	fcb	3,21,$FF,0,0,0,1,2,1,1	; Foot pitch, button 22
+	fdb	pos(11,FUNC_COL)
+	fcb	3,22,$FF,0,0,0,2,3,2,2	; Foot amplitude, button 23
+	fdb	pos(13,FUNC_COL)
+	fcb	3,23,$FF,0,0,0,3,4,3,3	; Foot EG bias, button 24
 
 ; ------------------------------------------------------------ Edit page
 edit_draw:
@@ -1481,7 +1610,7 @@ t_edhd:
 	fcb	A_HELP
 	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
 	fcb	0
-	fdb	pos(24,29)
+	fdb	pos(24,1)
 	fcb	A_HELP
 	fcc	"F2 LFO/PEG"
 	fcb	0
@@ -1520,9 +1649,64 @@ t_func:
 	fcb	A_LBL
 	fcc	"F7 Portamento Time"
 	fcb	0
+	fdb	pos(17,2)
+	fcb	A_HELP
+	fcc	"F7 Foot   F8 Aftertouch   F9 Breath"
+	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP
 	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
+	fcb	0
+	fdb	0
+
+titles:
+	fdb	t_foot,t_breath,t_after
+t_foot:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"Foot Controller"
+	fcb	0
+	fdb	0
+t_after:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"Channel Aftertouch"
+	fcb	0
+	fdb	0
+t_breath:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"Breath Controller"
+	fcb	0
+	fdb	0
+t_controller:
+	fdb	pos(2,20)
+	fcb	A_BAR
+	fcc	"         Midi Ch=   "
+	fcb	0
+	fdb	pos(7,2)
+	fcb	A_LBL
+	fcc	"Range"
+	fcb	0
+	fdb	pos(9,2)
+	fcb	A_LBL
+	fcc	"Pitch"
+	fcb	0
+	fdb	pos(11,2)
+	fcb	A_LBL
+	fcc	"Amplitude"
+	fcb	0
+	fdb	pos(13,2)
+	fcb	A_LBL
+	fcc	"EG Bias"
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
+	fcb	0
+	fdb	pos(24,1)
+	fcb	A_HELP
+	fcc	"Repeat F7/F8/F9 for Function"
 	fcb	0
 	fdb	0
 

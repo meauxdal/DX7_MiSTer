@@ -15,7 +15,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex]
-Keys: F1 F2 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+Keys: F1 F2 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
 
@@ -30,7 +30,8 @@ from hd6303 import HD6303  # noqa: E402
 EDRATIO = 2
 FRAME = E_HZ / 60
 # DEC / INC are the Home / Delete keys (-1 / +1)
-KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "TAB": (0x0D, 0),
+KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
+        "F9": (0x01, 0), "TAB": (0x0D, 0),
         "UP": (0x75, 1), "DOWN": (0x72, 1),
         "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "DEC": (0x6C, 1),
         "INC": (0x71, 1), "PGUP": (0x7D, 1), "PGDN": (0x7A, 1),

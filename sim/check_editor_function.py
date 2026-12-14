@@ -43,7 +43,7 @@ def main():
 
     run(board, editor, 1.5)
     assert "Directory" in editor.text()
-    key("TAB")
+    key("TAB", .55)
     assert "Function" in editor.text().splitlines()[2]
     check(2, 5, "Poly", "POLY MODE")
     key("DOWN")
@@ -97,7 +97,7 @@ def main():
     panel(36)
     panel(6)
     algorithm = board.ram[0x1086]
-    key("TAB")
+    key("TAB", .55)
     check(2, 5, "Poly", "POLY MODE")
     key("TAB")
     assert "Voice Edit" in editor.text()
@@ -109,6 +109,29 @@ def main():
     key("F1")
     assert "Voice Edit" in editor.text()
     panel(39)
+    check(2, 5, "Poly", "POLY MODE")
+    for shortcut, label, button, addr, initial in (
+            ("F7", "Foot Controller", 21, 0x1338, 50),
+            ("F8", "Channel Aftertouch", 29, 0x133C, 50),
+            ("F9", "Breath Controller", 25, 0x133A, 0)):
+        key(shortcut)
+        assert label in editor.text()
+        check(button, 7, f"{initial:02d}", "RANGE")
+        key("INC")
+        assert board.ram[addr] == initial + 1
+        check(button, 7, f"{initial+1:02d}", "RANGE")
+        for index in range(3):
+            key("DOWN")
+            was_on = index == 0 and initial != 0
+            row = 9 + index * 2
+            check(button + index + 1, row, "on" if was_on else "off",
+                  "ON" if was_on else "OFF")
+            key("DEC" if was_on else "INC")
+            assert bool(board.ram[addr - 8] & (1 << index)) != was_on
+            check(button + index + 1, row, "off" if was_on else "on",
+                  "OFF" if was_on else "ON")
+        print("PASS:", label, "range, pitch, amplitude and EG bias")
+    key("F9")
     check(2, 5, "Poly", "POLY MODE")
     print("PASS: Glissando, Portamento Time, panel cursor sync, and Directory/Edit round trips")
 
