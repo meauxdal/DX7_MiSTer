@@ -155,14 +155,60 @@ module tb_system;
 		#15ms;
 	endtask
 
-	task automatic wheel(input logic [7:0] value, input bit moving);
-		int lo, hi, prev, last_edge, shortest, longest, cycles;
-		send_note(8'hB0, 1, value);
+	task automatic controller(input int offset, input logic [7:0] value);
+		case (offset)
+			0: send_note(8'hB0, 1, value);
+			2: send_note(8'hB0, 4, value);
+			4: send_note(8'hB0, 2, value);
+			6: begin send_byte(8'hD0); send_byte(value); end
+			default: $fatal(1, "Unexpected controller");
+		endcase
 		#20ms;
+	endtask
+
+	// Compare peaks over windows longer than one A4 cycle.
+	task automatic levels(input int windows, output int lo, hi);
+		int peak;
+		lo = 32767; hi = 0;
+		repeat (windows) begin
+			peak = 0;
+			repeat (256) begin
+				@(negedge clk);
+				while (!dut.ops.sample_stb) @(negedge clk);
+				if (32'(audio_l) > peak) peak = 32'(audio_l);
+			end
+			if (peak < lo) lo = peak;
+			if (peak > hi) hi = peak;
+		end
+	endtask
+
+	task automatic check_levels(input int offset);
+		int lo, hi, quiet, loud;
+		// Fixture settings only. The editor regression checks actual button edits.
+		dut.board.ram['h1336+offset] = 50;
+		dut.board.ram['h132e+offset] = 2;
+		controller(offset, 127);
+		levels(56, lo, hi);
+		$display("Controller +%0d amplitude peaks %0d..%0d", offset, lo, hi);
+		if (hi - lo < 10) $fatal(1, "No amplitude modulation");
+		dut.board.ram['h132e+offset] = 4;
+		controller(offset, 0);
+		levels(6, lo, quiet);
+		controller(offset, 127);
+		levels(6, loud, hi);
+		$display("Controller +%0d EG bias peaks %0d to %0d", offset, quiet, loud);
+		if (loud - quiet < 10) $fatal(1, "No EG bias response");
+		dut.board.ram['h132e+offset] = 0;
+		controller(offset, 0);
+	endtask
+
+	task automatic vibrato(input int offset, input logic [7:0] value, input bit moving);
+		int lo, hi, prev, last_edge, shortest, longest, cycles;
+		controller(offset, value);
 		lo = 2048; hi = -2048;
 		// Average over 12 periods to resolve shallow vibrato despite sample rounding.
 		prev = 0; cycles = 0; last_edge = -1; shortest = 9999; longest = 0;
-		for (int i = 0; i < 14000; i++) begin
+		for (int i = 0; i < 7600; i++) begin
 			@(negedge clk);
 			while (!dut.ops.sample_stb) @(negedge clk);
 			if (32'(dut.egs.pitch_mod) < lo) lo = 32'(dut.egs.pitch_mod);
@@ -179,11 +225,11 @@ module tb_system;
 			end
 			prev = 32'(audio_l);
 		end
-		$display("CC1 %0d raw %0d range %0d flags %0d pitch %0d..%0d periods %0d..%0d",
-			value, dut.board.ram['h1337], dut.board.ram['h1336], dut.board.ram['h132e],
+		$display("Controller +%0d value %0d raw %0d range %0d flags %0d pitch %0d..%0d periods %0d..%0d",
+			offset, value, dut.board.ram['h1337+offset], dut.board.ram['h1336+offset], dut.board.ram['h132e+offset],
 			lo, hi, shortest, longest);
-		if (dut.board.ram['h1337] != value << 1 || (hi-lo > 2) != moving ||
-		    (longest-shortest > 2) != moving || longest == 0) $fatal(1, "CC1 response");
+		if (dut.board.ram['h1337+offset] != value << 1 || (hi-lo > 2) != moving ||
+		    (longest-shortest > 2) != moving || longest == 0) $fatal(1, "Controller pitch response");
 	endtask
 
 	task automatic check_bend();
@@ -351,7 +397,8 @@ module tb_system;
 		for (int i = 106; i < 110; i++) dut.board.ram[i] = 50;
 		dut.board.ram[110] = 31;
 		dut.board.ram[111] = 8'd8; // oscillator key sync
-		if ($test$plusargs("wheel")) begin
+		if ($test$plusargs("levels")) dut.board.ram[5 * 17 + 13] = 3; // AMS
+		if ($test$plusargs("wheel") || $test$plusargs("levels")) begin
 			// Use ROM1A BRASS 2 LFO settings on the single audible sine.
 			for (int i = 112; i <= 116; i++) dut.board.ram[i] = bank[6+128+i];
 		end
@@ -375,24 +422,53 @@ module tb_system;
 		send_note(8'h90, 69, 100);
 		#5ms;
 		check_pitch("MIDI A4", 440.0);
+		if ($test$plusargs("levels")) begin
+			check_levels(2);
+			check_levels(6);
+			check_levels(4);
+			send_note(8'h80, 69, 0);
+			#20ms;
+			check_silence("Controller release");
+			$display("PASS: foot, pressure and breath amplitude and EG bias");
+			$finish;
+		end
 		if ($test$plusargs("wheel")) begin
 			send_note(8'hB1, 1, 127);
 			#10ms;
 			if (dut.board.ram['h1337] != 0) $fatal(1, "Accepted channel 2 CC1");
-			wheel(127, 1);
+			vibrato(0, 127, 1);
+			vibrato(0, 0, 0);
+			vibrato(2, 127, 1);
+			vibrato(2, 0, 0);
 			status[17] = 1;
 			status[16] = 1; // capture one 480p frame
 			send_note(8'hB0, 4, 9);
 			send_note(8'hB0, 2, 73);
 			send_byte(8'hD0);
 			send_byte(105);
-			wheel(100, 1);
+			vibrato(0, 100, 1);
 			if (dut.play_display.bend != 64 || dut.play_display.wheel != 100 ||
 			    dut.play_display.foot != 9 || dut.play_display.breath != 73 ||
 			    dut.play_display.pressure != 105) $fatal(1, "Play controller readouts");
-			wheel(0, 0);
+			send_note(8'hB0, 4, 0);
+			send_note(8'hB0, 1, 0);
+			vibrato(6, 127, 1);
+			vibrato(6, 0, 0);
+			send_note(8'hB0, 64, 127);
+			#10ms;
+			send_note(8'h80, 69, 0);
+			#20ms;
+			if (!dut.play_display.sustain || dut.egs.gate == 0) $fatal(1, "CC64 hold");
+			check_pitch("Sustained A4", 440.0);
+			send_note(8'hB0, 64, 0);
+			#20ms;
+			if (dut.play_display.sustain || dut.egs.gate != 0) $fatal(1, "CC64 release");
+			check_silence("Pedal up");
+			send_note(8'h90, 69, 100);
+			#10ms;
 			send_note(8'h80, 69, 0);
 			#15ms;
+			check_silence("Normal release");
 			send_byte(8'hC0);
 			send_byte(1);
 			#40ms;
@@ -414,7 +490,7 @@ module tb_system;
 				$display("BRASS 2 CC1 127 pitch %0d..%0d", lo, hi);
 				if (lo >= 0 || hi <= 0) $fatal(1, "No BRASS 2 vibrato");
 			end
-			$display("PASS: MIDI mod wheel");
+			$display("PASS: MIDI wheel, foot, channel pressure and sustain");
 			$finish;
 		end
 		if ($test$plusargs("bend")) begin
@@ -482,6 +558,7 @@ module tb_system;
 	end
 
 	initial begin
+		if ($test$plusargs("wheel")) #1s;
 		#4s;
 		$fatal(1, "MIDI audio test timed out");
 	end

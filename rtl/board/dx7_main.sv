@@ -140,8 +140,8 @@ module dx7_main (
 		for (int i = 4096; i < 8192; i++) begin
 			case (i)
 				'h1328: ram[i] = 8'd2;  // bend range in semitones
-				'h132E: ram[i] = 8'd1;  // wheel assigned to pitch only
-				'h1336: ram[i] = 8'd50; // wheel range (0..99)
+				'h132E, 'h1330, 'h1334: ram[i] = 8'd1;  // wheel, foot, pressure: pitch only
+				'h1336, 'h1338, 'h133C: ram[i] = 8'd50; // controller range (0..99)
 				default: ram[i] = 8'd0;
 			endcase
 		end

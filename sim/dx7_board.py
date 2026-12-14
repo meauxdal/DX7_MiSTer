@@ -299,8 +299,9 @@ class Board:
         self.rom = rom
         self.ram = bytearray(0x1800)
         self.ram[0x1328] = 2  # $2328: power-on pitch bend range in semitones
-        self.ram[0x132E] = 1  # Mod wheel assigned to pitch only
-        self.ram[0x1336] = 50  # Mod wheel range
+        for offset in (0, 2, 6):  # Wheel, foot and channel pressure
+            self.ram[0x132E + offset] = 1  # Pitch only
+            self.ram[0x1336 + offset] = 50
         self.lcd = HD44780()
         self.ppi_ctrl = 0x9B
         self.pa = self.pb = 0
