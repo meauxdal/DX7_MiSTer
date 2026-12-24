@@ -62,6 +62,7 @@ localparam CONF_STR = {
 	"O[10],User Port MIDI In,Off,On;",
 	"O[11],OPS test tone,Off,On;",
 	"O[15:13],Volume Boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
+	"O[18],Output Filter,On,Off;",
 	"-;",
 	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"O[16],Video,240p 15kHz,480p 31kHz;",
@@ -284,6 +285,7 @@ wire [12:0] play_a;
 wire  [7:0] ed_q;
 wire       lcd_on, lcd_cursor, lcd_blink;
 wire       egs_we, ops_we;
+wire [2:0] volume;                     // $280A latch, bit-reversed step
 wire [7:0] snd_a, snd_d;
 
 dx7_main board
@@ -307,7 +309,7 @@ dx7_main board
 	.led_r(led_r), .led_l(led_l),
 	.ed_a(play ? play_a : ed_a), .ed_q(ed_q),
 
-	.egs_we(egs_we), .ops_we(ops_we), .snd_a(snd_a), .snd_d(snd_d), .volume(),
+	.egs_we(egs_we), .ops_we(ops_we), .snd_a(snd_a), .snd_d(snd_d), .volume(volume),
 	.dbg_pc()
 );
 
@@ -316,7 +318,10 @@ dx7_main board
 // The test tone overrides EGS playback with six 440 Hz operators on
 // voice 1, using the current patch's algorithm.
 wire  [6:0] ops_slot;
-wire signed [15:0] ops_sample;
+wire [11:0] ops_da;
+wire  [3:0] ops_sf, ops_da_voice;
+wire        ops_da_stb;
+wire signed [21:0] dac_out;
 wire [13:0] egs_f;
 wire [11:0] egs_ec;
 wire        egs_kon;
@@ -339,19 +344,31 @@ dx7_ops ops
 	.f(test_tone ? 14'd9419 : egs_f),
 	.ec(test_tone ? (tone_slot ? 12'd3600 : 12'd0) : egs_ec),
 	.kon(!test_tone && egs_kon),
-	.da(), .sf(), .da_voice(), .da_stb(),
-	.sample(ops_sample), .sample_stb()
+	.da(ops_da), .sf(ops_sf), .da_voice(ops_da_voice), .da_stb(ops_da_stb),
+	.sample(), .sample_stb()
+);
+
+// DAC, firmware volume, sample-and-hold and output filter. The output has
+// 4 fraction bits and room for 16 voices at full level.
+dx7_dac dac
+(
+	.clk(clk_sys), .reset(reset), .ce(ce_ops),
+	.da(ops_da), .sf(ops_sf), .da_voice(ops_da_voice), .da_stb(ops_da_stb),
+	.volume(volume), .filter(~status[18]),
+	.audio(dac_out), .audio_stb()
 );
 
 // Double the amplitude every 6 dB and use 181/128 for the 3 dB half step.
-// Keep the extra bits until the final clamp so loud peaks never wrap.
+// Keep the extra bits until the final round and clamp so loud peaks never
+// wrap.
 wire [1:0] boost_octaves = status[15:14];
-wire signed [23:0] half_step = 24'(ops_sample) * 24'sd181;
-wire signed [19:0] boosted = status[13]
-	? 20'(half_step >>> (3'd7 - {1'b0, boost_octaves}))
-	: 20'(ops_sample) <<< boost_octaves;
-wire signed [15:0] audio_sample = boosted > 20'sd32767 ? 16'sh7FFF :
-                                 boosted < -20'sd32768 ? 16'sh8000 : boosted[15:0];
+wire signed [30:0] half_step = 31'(dac_out) * 31'sd181;
+wire signed [26:0] boosted = status[13]
+	? 27'(half_step >>> (3'd7 - {1'b0, boost_octaves}))
+	: 27'(dac_out) <<< boost_octaves;
+wire signed [26:0] rounded = (boosted + 27'sd8) >>> 4;
+wire signed [15:0] audio_sample = rounded > 27'sd32767 ? 16'sh7FFF :
+                                 rounded < -27'sd32768 ? 16'sh8000 : rounded[15:0];
 
 assign AUDIO_L   = audio_sample;
 assign AUDIO_R   = audio_sample;

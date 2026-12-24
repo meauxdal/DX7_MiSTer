@@ -5,6 +5,7 @@
 # Run the 31,250-baud MIDI-to-audio test with Verilator and the local ROMs.
 # Pass +startup_bank to check startup bank loading through the HPS file slot.
 # Pass +volume_boost to check gain and clipping at the core audio outputs.
+# Pass +dac to check MIDI volume and the output filter option.
 # Pass +play to test the PC keyboard and save sim/out/midi/play.ppm.
 # Pass +bend to check MIDI pitch bend on a held note.
 # Pass +levels to check controller amplitude and EG bias on an AMS 3 carrier.

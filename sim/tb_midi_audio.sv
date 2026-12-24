@@ -17,7 +17,7 @@ module tb_system;
 	logic [7:0] ioctl_dout = '0;
 	logic midi_rx = 1, reset = 1;
 	logic signed [15:0] audio_l, audio_r;
-	logic signed [15:0] boost_sample;
+	logic signed [21:0] boost_sample;
 
 	emu dut (
 		.CLK_50M(clk), .RESET(reset), .UART_RXD(midi_rx), .USER_IN(7'h7F),
@@ -76,19 +76,61 @@ module tb_system;
 			status[15:13] = 3'(step);
 			foreach (samples[i]) begin
 				int expected;
-				boost_sample = 16'(samples[i]);
-				force dut.ops_sample = boost_sample;
-				expected = (samples[i] * gains_q7[step]) >>> 7;
+				boost_sample = 22'(samples[i] * 16);
+				force dut.dac_out = boost_sample;
+				expected = (((samples[i] * 16 * gains_q7[step]) >>> 7) + 8) >>> 4;
 				if (expected > 32767) expected = 32767;
 				if (expected < -32768) expected = -32768;
 				@(negedge clk);
 				if (audio_l !== 16'(expected) || audio_r !== 16'(expected))
 					$fatal(1, "%0d dB, sample %0d: expected %0d, got %0d / %0d",
 						3 * step, samples[i], expected, audio_l, audio_r);
-				release dut.ops_sample;
+				release dut.dac_out;
 			end
 		end
 		$display("PASS: all eight volume steps, signed samples and stereo clipping");
+	endtask
+
+	// Peak of the DAC output over about 11 ms, in sixteenths.
+	task automatic dac_peak(output int peak);
+		peak = 0;
+		repeat (512) begin
+			@(negedge clk);
+			while (!dut.ops.sample_stb) @(negedge clk);
+			if (32'(dut.dac_out) > peak) peak = 32'(dut.dac_out);
+		end
+	endtask
+
+	// MIDI volume through the firmware, against the IC46 ladder. The gain
+	// needs about 100 ms to settle (150K * 0.1 uF).
+	task automatic check_dac();
+		const int  steps [5] = '{6, 4, 3, 1, 0};
+		const int  gains [5] = '{35436, 9714, 5199, 1368, 0};   // / 65536
+		int full, peak;
+		real gain, want;
+		status[11] = 1;
+		#5ms;
+		dac_peak(full);
+		$display("full level: peak %0.1f", full / 16.0);
+		status[18] = 1;
+		#5ms;
+		dac_peak(peak);
+		$display("filter off: peak %0.1f", peak / 16.0);
+		if (peak > full * 1.01 || peak < full * 0.99)
+			$fatal(1, "Filter option changes the level");
+		status[18] = 0;
+		foreach (steps[i]) begin
+			send_note(8'hB0, 7, 8'(steps[i] * 16 + 8));
+			#110ms;
+			dac_peak(peak);
+			gain = real'(peak) / real'(full);
+			want = real'(gains[i]) / 65536.0;
+			$display("volume step %0d: peak %0.1f, gain %0.4f, expected %0.4f",
+				steps[i], peak / 16.0, gain, want);
+			if (gain > want * 1.02 + 0.001 || gain < want * 0.98 - 0.001)
+				$fatal(1, "Wrong volume");
+		end
+		$display("PASS: MIDI volume steps and output filter option");
 	endtask
 
 	task automatic send_byte(input logic [7:0] value);
@@ -416,6 +458,10 @@ module tb_system;
 		end
 
 		check_silence("idle");
+		if ($test$plusargs("dac")) begin
+			check_dac();
+			$finish;
+		end
 		send_note(8'h91, 69, 100);
 		#5ms;
 		check_silence("other MIDI channel");

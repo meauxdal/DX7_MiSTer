@@ -24,8 +24,8 @@
 //
 // Voice outputs: at step 0 the M register sum of the previous sample is
 // the voice's output (15 bits); da/sf/da_voice give it in the chip's DAC
-// format, `sample` is the sum of the 16 reconstructed voices >> 2 (a
-// stand-in for the DAC board until dx7_dac.sv exists).
+// format for dx7_dac.sv, `sample` is the sum of the 16 reconstructed
+// voices >> 2 (for the comparison with sim/ops_model.py).
 
 module dx7_ops (
 	input  logic               clk,

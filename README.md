@@ -148,6 +148,9 @@ In the eight factory banks checked, 238 of 256 slots have nonzero pitch modulati
 - **Video** selects 240p (15 kHz) or 480p (31 kHz).
 - **User Port MIDI In** enables a MIDI receiver on the MiSTer user port. Leave it off for USB alone.
 - **Volume Boost** raises the output in 3 dB steps from 0 to +21 dB. The default is 0 dB. High settings can clip loud peaks.
+- **Output Filter** models the DX7's 16 kHz output filter and the way it converts one voice at a time. The default is On. Off sends the plain sum of the voices.
+
+MIDI volume (CC 7) changes the level in 8 steps, as on the DX7. The lowest step is silent.
 
 ## License
 

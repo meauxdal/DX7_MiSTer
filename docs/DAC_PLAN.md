@@ -1,6 +1,6 @@
-# DAC and output stage plan
+# DAC and output stage
 
-Status: research done 2026-12-24, no RTL yet. Component values are read from the DX7 overall circuit diagram and the TX7 service manual schematic; responses are calculated from those values, not measured.
+Status: `rtl/sound/dx7_dac.sv` passes simulation (2026-12-24); not yet built or compared with a recording. `sh sim/run_dac.sh` checks it against `sim/dac_model.py`, and `sh sim/run_midi_audio.sh +dac` checks the volume steps through the real firmware. Component values are read from the DX7 overall circuit diagram and the TX7 service manual schematic; responses are calculated from those values, not measured.
 
 ## Signal path in the DX7
 
@@ -43,13 +43,12 @@ The TX7 uses the same component values here, so a TX7 recording can check this f
 
 ## Design
 
-- New `rtl/sound/dx7_dac.sv`, fed by `da`, `sf`, `da_voice` and `da_stb`, plus the volume latch. `DX7.sv` currently leaves all of these unconnected.
-- **Filter on:** emit the voices as evenly spaced slots at 785.5 kHz, sum the two holds and run the filter at that rate. This models the multiplexing directly, so it need not be decided separately. The SH1/SH2 question changes only details far above the audio band.
-- **Filter off:** today's sum of 16 voices per sample, with the volume steps applied.
-- Match the pass-band level of both paths so the OSD switch changes only the tone.
-- One shared multiplier has about 64 clocks per slot, enough for one first-order and two second-order sections. Drop the option first if resources ever run short; the 2026-12-24 build uses 35% of ALMs and 37% of DSP blocks.
-- The hardware averages the voices, so 16 full-scale voices do not clip. Our present sum shifts right by 2 and clips above half of that maximum. Keep the level for now; clip only at the final output, after Volume Boost.
-- Not modelled: resistor tolerance, DAC settling and noise. No source gives values, so they wait for recordings.
+- `rtl/sound/dx7_dac.sv` takes `da`, `sf`, `da_voice` and `da_stb` from the OPS, plus the volume latch. The 15 ms volume glide is modelled.
+- **Filter on:** the voices play as evenly spaced slots at 785.5 kHz, the two holds are summed and the filter runs at that rate. Even and odd voices alternate between the holds. The SH1/SH2 question changes only details far above the audio band.
+- **Filter off:** the sum of 16 voices per sample, with the volume steps applied. Both paths have the same pass-band level (0.03 dB apart at 1 kHz).
+- One shared multiplier runs one first-order and two second-order sections in 27 of about 64 clocks per slot. The filter is within 0.05 dB of the IC54 circuit up to 20 kHz. Drop the option first if resources ever run short; the 2026-12-24 build uses 35% of ALMs and 37% of DSP blocks.
+- The hardware averages the voices, so 16 full-scale voices do not clip. The DAC output has room for that too, at the same level as before. Only the final 16-bit output clips, after Volume Boost, from about half of that maximum.
+- Not modelled: resistor tolerance, DAC settling and noise (no source gives values, so they wait for recordings), the small RC poles around the op-amps (0.1 dB at 16 kHz) and the coupling capacitors (a high-pass near 16 Hz).
 
 ## TX7 recording
 

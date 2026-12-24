@@ -15,5 +15,6 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_panel_kbd.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/syx_stream.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/sound/dx7_egs.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/sound/dx7_ops.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/sound/dx7_dac.sv
 set_global_assignment -name SDC_FILE DX7.sdc
 set_global_assignment -name SYSTEMVERILOG_FILE DX7.sv
