@@ -1,6 +1,6 @@
 # DAC and output stage
 
-Status: `rtl/sound/dx7_dac.sv` passes simulation (2026-12-24); not yet built or compared with a recording. `sh sim/run_dac.sh` checks it against `sim/dac_model.py`, and `sh sim/run_midi_audio.sh +dac` checks the volume steps through the real firmware. Component values are read from the DX7 overall circuit diagram and the TX7 service manual schematic; responses are calculated from those values, not measured.
+Status: `rtl/sound/dx7_dac.sv` passes simulation (2026-12-24); built in Quartus but not yet compared with a recording. `sh sim/run_dac.sh` checks it against `sim/dac_model.py`, and `sh sim/run_midi_audio.sh +dac` checks the volume steps through the real firmware. Component values are read from the DX7 overall circuit diagram and the TX7 service manual schematic; responses are calculated from those values, not measured.
 
 ## Signal path in the DX7
 
@@ -52,10 +52,25 @@ The TX7 uses the same component values here, so a TX7 recording can check this f
 
 ## TX7 recording
 
-Line out, 96 kHz, 24 bit, input gain fixed throughout, no processing. One MIDI file should drive everything so the core can play the same thing:
+`python tools/make_tx7_test.py` writes `tx7_test.mid` (7:35), `tx7_level.mid` (0:40) and a cue sheet with the start time of every step to `sim/out/tx7`. It needs `rom/DX7-ROM1A.syx`. The factory voices end up in the MIDI file, so it stays out of Git. `python sim/check_tx7_midi.py` plays both files into the v1.8 firmware model and checks voices, notes and pitch. The TX7's own firmware has not been tested with them.
 
-1. 10 seconds of silence (noise floor).
-2. A plain sine stepped from low notes to about 20 kHz (filter response, and images above 24.5 kHz).
-3. One sine with a slow decay to silence (scaler steps and low-level noise).
-4. The same note on 1, 2, 4, 8 and 16 voices (summing and headroom).
-5. A few factory voices, for listening and for the OPS widths listed in `sim/ops_model.py`.
+| Section | For |
+|---|---|
+| 0, 7: sync tones | Aligning recordings and measuring clock drift |
+| 1: 10 seconds of silence | Noise floor |
+| 2: sine from 65 Hz to 24.4 kHz, quarter tones from 10.5 kHz | Filter response, and images above 24.5 kHz |
+| 3: 440 Hz decaying to silence over about 59 seconds | Scaler steps and low-level noise |
+| 4: 1, 2, 4, 8 and 16 voices, first the same note, then different notes | Summing and headroom; the same note adds with random phase, so measure levels on the different notes |
+| 5: operator levels, algorithms with 1 to 6 carriers, modulation depth, feedback 0-7 | The OPS widths listed in `sim/ops_model.py` |
+| 6: BRASS 1, STRINGS 1, E.PIANO 1, BASS 1, TUB BELLS | Listening |
+
+Voices go to the edit buffer only, so the TX7's stored voices stay as they are; an unsaved edit in the buffer is lost.
+
+On the TX7:
+
+1. Set MIDI receive channel 1, control change reception on, attenuation 7 and master tune to centre. The file sets the volume to maximum itself.
+2. Connect line out to the interface. Record at 96 kHz, 24 bit, with no processing. The player must send SysEx.
+3. Play `tx7_level.mid` and set the input gain so its loudest part peaks near -6 dBFS. Leave the gain alone from here on.
+4. Record `tx7_test.mid` in one take.
+
+On the core, turn Memory Protect Internal off and set MIDI SYS INFO to AVAIL (README, "Load a bank through MIDI", steps 1 and 2), leave Volume Boost at 0 dB, and play the same file on MIDI channel 1. Record once with Output Filter on and once with it off.
