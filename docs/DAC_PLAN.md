@@ -1,0 +1,62 @@
+# DAC and output stage plan
+
+Status: research done 2026-12-24, no RTL yet. Component values are read from the DX7 overall circuit diagram and the TX7 service manual schematic; responses are calculated from those values, not measured.
+
+## Signal path in the DX7
+
+1. **IC46 volume (4051).** A resistor ladder sets the DAC's reference voltage in 8 steps. The mux output passes 150K into 0.1 uF, so a volume change glides with a time constant of about 15 ms.
+2. **IC42 DAC (BA9221), 12 bits**, one voice at a time, 16 voices per sample (785.5 kHz).
+3. **IC41 scaler.** An R-2R ladder divides by 1, 2, 4 or 8, chosen by SF0-SF3. `dx7_ops.sv` already drives `sf` this way.
+4. **IC52 sample and hold.** Two capacitors, loaded by SH1 and SH2, whose outputs are summed. Shirriff traces SH1 and SH2 as alternating from voice to voice; the TX7 manual says one takes voices 1-8 and the other 9-16. Not settled.
+5. **IC54 low-pass**, five poles, then foot volume, panel volume and the output amplifier.
+
+## Volume steps
+
+| Step | Gain | dB |
+|---|---|---|
+| 0 | 0 | off |
+| 1 | 0.0209 | -33.6 |
+| 2 | 0.0418 | -27.6 |
+| 3 | 0.0793 | -22.0 |
+| 4 | 0.1482 | -16.6 |
+| 5 | 0.2902 | -10.7 |
+| 6 | 0.5407 | -5.3 |
+| 7 | 1 | 0 |
+
+**The step number is the bit-reversed latch value.** D0 drives the mux's C (high) select input and D2 drives A. The v1.8 firmware's volume routine looks its value up in the table 0 4 2 6 1 5 3 7 before writing $280A, which agrees with the wiring. Using the latch value directly would swap steps 1 and 4, and 3 and 6. The firmware writes 7 at reset, so normal playing is at full level.
+
+## Low-pass filter
+
+Three poles (3.3K x 3; 8.2 nF, 15 nF, 1 nF) followed by two (1.2K x 2; 68 nF, 1 nF; 16.08 kHz, Q 4.12). The second stage's peak cancels the first stage's droop:
+
+| Frequency | Response |
+|---|---|
+| up to 14 kHz | within 0.5 dB of flat |
+| 14.9 kHz | +0.7 dB (peak) |
+| 16 kHz | -0.2 dB |
+| 17.0 kHz | -3 dB |
+| 20 kHz | -14 dB |
+| 24.5 kHz | -27 dB |
+| 34 kHz | -44 dB |
+
+The TX7 uses the same component values here, so a TX7 recording can check this filter. Its mixer (22K, 330 pF) and output amplifier (27K, 330 pF) add two gentle poles the DX7 lacks: about -2.0 dB together at 10 kHz and -4.4 dB at 16 kHz. Remove those before comparing. Its volume control is a VCA, so it says nothing about the DX7's volume steps.
+
+## Design
+
+- New `rtl/sound/dx7_dac.sv`, fed by `da`, `sf`, `da_voice` and `da_stb`, plus the volume latch. `DX7.sv` currently leaves all of these unconnected.
+- **Filter on:** emit the voices as evenly spaced slots at 785.5 kHz, sum the two holds and run the filter at that rate. This models the multiplexing directly, so it need not be decided separately. The SH1/SH2 question changes only details far above the audio band.
+- **Filter off:** today's sum of 16 voices per sample, with the volume steps applied.
+- Match the pass-band level of both paths so the OSD switch changes only the tone.
+- One shared multiplier has about 64 clocks per slot, enough for one first-order and two second-order sections. Drop the option first if resources ever run short; the 2026-12-24 build uses 35% of ALMs and 37% of DSP blocks.
+- The hardware averages the voices, so 16 full-scale voices do not clip. Our present sum shifts right by 2 and clips above half of that maximum. Keep the level for now; clip only at the final output, after Volume Boost.
+- Not modelled: resistor tolerance, DAC settling and noise. No source gives values, so they wait for recordings.
+
+## TX7 recording
+
+Line out, 96 kHz, 24 bit, input gain fixed throughout, no processing. One MIDI file should drive everything so the core can play the same thing:
+
+1. 10 seconds of silence (noise floor).
+2. A plain sine stepped from low notes to about 20 kHz (filter response, and images above 24.5 kHz).
+3. One sine with a slow decay to silence (scaler steps and low-level noise).
+4. The same note on 1, 2, 4, 8 and 16 voices (summing and headroom).
+5. A few factory voices, for listening and for the OPS widths listed in `sim/ops_model.py`.
