@@ -81,7 +81,7 @@ Press `F6` for internal memory, then press a voice button. For example, `F6` the
 
 ### Editor keys
 
-The **Directory** lists the internal voices. To choose one, switch to Panel with `F10`, select it with `F6` and a voice button, then press `F10` again. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento.
+The **Directory** lists the internal voices. Move the yellow cursor with the arrow keys and press `Enter` to load that voice. Loading a voice replaces any unsaved edits. Moving the cursor does not. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento.
 
 | Keys | Action |
 | --- | --- |
@@ -89,7 +89,9 @@ The **Directory** lists the internal voices. To choose one, switch to Panel with
 | `F2` in Edit | Switch between LFO and pitch envelope (Pitch EG) |
 | `Tab` | Open Function or return to the previous page |
 | `F7` / `F8` / `F9` in Function | Open Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
-| Arrow keys | Move between Edit parameters. Use Up / Down in Function |
+| Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |
+| `Enter` in Directory | Load the voice under the yellow cursor |
+| `1`–`6` in Edit | Switch operators 1–6 on or off |
 | `-` / `=` or `Home` / `Delete` | Decrease / increase by 1 |
 | `Page Down` / `Page Up` or `Insert` + `Home` / `Delete` | Decrease / increase by 10 |
 

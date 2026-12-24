@@ -49,6 +49,8 @@ Goal: a TV screen that works like Yamaha's 1984 MSX "DX7 Voicing Program" (YRM-1
 - Edit page layout, values and cursor fields are one table in tools/gen_ed_edit.py (generated into sim/out/edit_page.inc at build time; up/down/left/right neighbours computed from the positions). sim/editor_board.py runs the editor program next to the Python board model with the real firmware, to test injection end to end.
 - Phase 3 adds a dedicated Function page. In Editor keyboard mode, Tab opens it from Directory or Edit, and pressing the panel's FUNCTION switch also opens it. Up and Down move through Poly/Mono (F2), Pitch Bend Range (F3), Pitch Bend Step (F4), Portamento Mode (F5), Glissando (F6), and Portamento Time (F7). The editor reads the settings from firmware and uses the same YES/NO keys as Edit. Portamento Mode shows Retain or Follow in Poly and Fingered or Full Time in Mono. When Pitch Bend Step is nonzero, the bend range displays 12 semitones, as on the firmware LCD. Tab returns to the previous view. The next edit from that view selects the appropriate firmware control.
 - In Function, F7 opens Foot Controller (buttons 21-24), F8 Channel Aftertouch (29-32), and F9 Breath Controller (25-28). Each view selects Range first and shares Pitch, Amplitude and EG Bias fields. Repeat the same key to return to general Function. The editor taps the firmware buttons and reads back Function RAM. Foot and pressure start at range 50 with Pitch only, breath at zero with assignments off.
+- In the Directory, the cursor keys move a yellow cursor (up/down one voice, left/right one column, wrapping at 1 and 32) and Enter loads the voice by pressing MEMORY INT and its number. Browsing presses nothing, so it cannot discard an edit. The cursor returns to the current voice whenever that changes or the page opens. In Edit, 1-6 press the edit buttons that switch operators, entering edit mode first. The help lines show the keys of whichever keyboard mode is active.
+- `sh sim/run_editor.sh` runs all the editor checks side by side against the real firmware.
 - In Edit, F2 switches block B between LFO and Pitch EG and selects the first field in the new view. Pitch EG shows all four rates and levels. Use the arrows and the normal value keys to edit E29 (rates) and E30 (levels). Selecting an LFO or Pitch EG parameter from the panel also opens its view and highlights the selected field.
 
 ## Mock-ups (40 columns)
@@ -92,7 +94,7 @@ The last row is a help line naming the DX7 button for the parameter under the cu
 
 1. Dual-port RAM read, 6x8 font, 40 x 26 char/attr renderer with MSX palette and the LCD strip; editor CPU boots and draws the Directory from internal voice names. Sim: tb_video PPM.
 2. Edit screen numbers (blocks A, B, C1-C6), cursor following the firmware's mode/parameter/operator, button injection for select and ±1/±10, keyboard toggle.
-3. TAB function page, keyboard scaling view, Pitch EG, operator on/off keys, joypad.
+3. TAB function page, Pitch EG, operator on/off keys, Directory voice selection (all done), keyboard scaling view, joypad.
 4. Graphs (EG, keyboard scaling), ALG diagrams for all 32.
 
 ## Open questions

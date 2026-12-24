@@ -16,14 +16,16 @@
 ; F10 hands the PC keyboard to the editor (rows 0-1 say which).
 ; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, and F7-F9
 ; toggle controller settings in Function.
-; the cursor keys move the Edit page cursor, and
+; the cursor keys move the Edit page cursor, 1-6 switch operators, and
 ; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
 ; by ten. The editor never writes the firmware's memory: it presses the
 ; DX7's own buttons (EDIT, OP SELECT, the parameter's edit button, NO/YES)
 ; one at a time, rereading the firmware's state before each press, until
 ; the firmware has the parameter under the cursor selected and the steps
 ; are done. The red cursor is always where the firmware is; a yellow one
-; marks where the editor is still heading.
+; marks where the editor is still heading. In the Directory the cursor keys
+; move a yellow cursor and Enter loads that voice, so that browsing alone
+; never throws away an edit.
 ;
 ; Screen: 40 x 26 cells; cell (row, col) at SCR + (row * 40 + col) * 2,
 ; character then attribute (fg << 4 | bg). Rows 0-1, cells 12-27 show the
@@ -69,6 +71,7 @@ FW_OSC	equ	FWRAM+$96		; E17 osc mode (0) / sync (1)
 ; panel switches (dx7_panel_kbd.sv numbering)
 SW_OPSEL equ	35
 SW_EDIT	equ	36
+SW_INT	equ	37
 SW_FUNC	equ	39
 SW_NO	equ	40
 SW_YES	equ	41
@@ -124,7 +127,7 @@ num	rmb	1			; voice number, BCD
 vno	rmb	1			; voice index 0-47
 cur	rmb	1			; current internal voice 0-31, $FF none
 fwok	rmb	1			; STAT bit 1 this frame
-shown	rmb	1			; (page << 4) | (funcview << 2) | fwok | pitchview as laid out
+shown	rmb	1			; keys << 6 | page << 4 | funcview << 2 | fwok | pitchview
 page	rmb	1			; 0 Directory, 1 Edit, 2 Function
 voicepg	rmb	1			; most recent Directory or Edit view
 prevmd	rmb	1			; INMODE last frame
@@ -147,6 +150,11 @@ tries	rmb	1			; presses since the last key
 injt	rmb	1			; frames left of the current tap
 injsw	rmb	1			; switch being tapped
 insdn	rmb	1			; Ins held
+dircur	rmb	1			; Directory cursor 0-31, $FF: current voice
+dirprev	rmb	1			; current voice last frame
+dirvoice rmb	1			; voice being loaded
+dirload	rmb	1			; 2: press MEMORY INT, 1: the voice, 0 idle
+opkeys	rmb	1			; operator buttons to press, bit 0 = OP1
 
 ; ---------------------------------------------------------------- code
 	org	$E000
@@ -167,6 +175,11 @@ reset:
 	clr	pend
 	clr	injt
 	clr	insdn
+	clr	dirload
+	clr	opkeys
+	ldaa	#$FF
+	staa	dircur
+	staa	dirprev
 
 frame:
 	; wait for the start of vertical blank, reading keys meanwhile
@@ -196,6 +209,14 @@ fr_lay:	ldaa	page			; firmware there or not, other page:
 	aslb
 	aslb
 	stab	tmp
+	oraa	tmp
+	staa	tmp
+	ldaa	STAT			; the help depends on who has the keys
+	anda	#4
+	asla
+	asla
+	asla
+	asla
 	oraa	tmp
 	cmpa	shown
 	beq	fr_same
@@ -229,7 +250,7 @@ layout:
 	stx	lim
 	ldx	#SCR
 	ldd	#A_TOP			; char 0 (blank), attribute
-	bsr	fill
+	jsr	fill
 	ldx	#pos(23,0)		; page background
 	tst	page
 	bne	lay_bg
@@ -237,7 +258,7 @@ layout:
 lay_bg:	stx	lim
 	ldx	#pos(2,0)
 	ldd	#A_NAME
-	bsr	fill
+	jsr	fill
 	ldx	#pos(26,0)		; help rows
 	stx	lim
 	ldx	#pos(23,0)
@@ -245,44 +266,56 @@ lay_bg:	stx	lim
 	bne	lay_hl
 	ldx	#pos(19,0)
 lay_hl:	ldd	#A_HELP
-	bsr	fill
+	jsr	fill
 	ldx	#t_common
-	bsr	texts
+	jsr	texts
+	ldx	#t_keyp			; bottom line: who has the keys
+	ldaa	STAT
+	bita	#4
+	beq	lay_kt
+	ldx	#t_keye
+lay_kt:	jsr	texts
 	tst	fwok
 	bne	lay_pg
 	ldx	#t_nofw
-	bra	texts
+	jmp	texts
 lay_pg:	tst	page
 	bne	lay_ed
 	ldx	#t_dir
-	bra	texts
+	jsr	texts
+	ldx	#t_dirp
+	ldaa	STAT
+	bita	#4
+	beq	lay_dh
+	ldx	#t_dire
+lay_dh:	jmp	texts
 lay_ed:	ldaa	page
 	cmpa	#PAGE_FUNC
 	bne	lay_voice
 	tst	funcview
 	bne	lay_ctrl
 	ldx	#t_func
-	bra	texts
+	jmp	texts
 lay_ctrl:
 	ldx	#t_controller
-	bsr	texts
+	jsr	texts
 	ldab	funcview
 	aslb
 	ldx	#titles-2
 	abx
 	ldx	0,x
-	bra	texts
+	jmp	texts
 lay_voice:
 	ldx	#t_edhd
-	bsr	texts
+	jsr	texts
 	ldx	#t_edit
-	bsr	texts
+	jsr	texts
 	ldx	#t_lfo
 	tst	pitchview
 	beq	lay_b
 	ldx	#t_pitch
 lay_b:
-	bra	texts
+	jmp	texts
 
 ; fill cells from X up to lim with D (A = character, B = attribute)
 fill:
@@ -449,14 +482,47 @@ kp_fn:	ldaa	#1
 kp_back:
 	ldaa	voicepg
 	jmp	setpage
-kp_mn:	ldaa	#-1
+kp_mn:	cmpb	#$5A			; Enter: load a voice (Directory)
+	beq	kp_enter
+	ldaa	page			; 1-6: operator on/off (Edit)
+	cmpa	#1
+	bne	kp_minus
+	ldx	#opcodes
+	ldaa	#1
+kp_op:	cmpb	0,x
+	beq	kp_ophit
+	inx
+	asla
+	cmpa	#$40
+	bne	kp_op
+kp_minus:
+	ldaa	#-1
 	cmpb	#$4E			; -
 	beq	kp_val
 	ldaa	#1
 	cmpb	#$55			; =
 	beq	kp_val
 	rts
-kp_ext:	clra				; cursor keys: 0-3 up down left right
+kp_ophit:
+	eora	opkeys			; twice before it is pressed: no change
+	staa	opkeys
+	clr	tries
+	rts
+kp_enter:
+	tst	page
+	bne	kp_ret
+	ldaa	dircur
+	cmpa	#32
+	bcc	kp_ret
+	staa	dirvoice
+	ldaa	#2
+	staa	dirload
+kp_ret:	rts
+opcodes:
+	fcb	$16,$1E,$26,$25,$2E,$36	; PS/2 codes of 1-6
+kp_ext:	cmpb	#$5A			; keypad Enter
+	beq	kp_enter
+	clra				; cursor keys: 0-3 up down left right
 	cmpb	#$75
 	beq	kp_mv
 	inca
@@ -498,7 +564,27 @@ kp_mv:	jmp	move
 ; move: A = direction (0 up, 1 down, 2 left, 3 right)
 move:
 	tst	page
-	beq	mv_end
+	bne	mv_page
+	; Directory: up / down one voice, left / right one column, wrapping
+	ldab	dircur
+	cmpb	#32
+	bcs	mv_dir
+	clr	dircur			; cartridge voice playing: start at 1
+	rts
+mv_dir:	tst	dirload			; a load under way keeps its voice
+	bne	mv_end
+	ldx	#dirsteps
+	psha
+	tba
+	pulb
+	abx
+	adda	0,x
+	anda	#31
+	staa	dircur
+	rts
+dirsteps:
+	fcb	-1,1,16,16		; up, down, left, right
+mv_page:
 	staa	tmp
 	ldab	target
 	cmpb	#$FF
@@ -562,6 +648,8 @@ follow:
 	cmpa	prevmd
 	beq	fo_end
 	staa	prevmd
+	tst	dirload			; our own MEMORY press: keep the page
+	bne	fo_end
 	cmpa	#PAGE_FUNC
 	bls	setpage
 fo_end:	rts
@@ -626,7 +714,9 @@ sp_save:
 	clr	want
 	clr	pend
 	clr	tries
+	clr	opkeys
 	ldab	#$FF
+	stab	dircur			; Directory opens at the current voice
 	cmpa	#PAGE_FUNC
 	beq	sp_func
 	staa	voicepg
@@ -673,12 +763,15 @@ findfw:
 	ldaa	#$FF
 	staa	fwfld
 	ldaa	page
+	beq	ff_none			; the Directory has no fields
 	cmpa	#PAGE_FUNC
 	beq	ff_func
 	ldaa	INMODE
 	cmpa	#1
 	beq	ff_edit
 	jmp	ff_end
+ff_none:
+	rts
 ff_edit:
 	ldx	#fld_tab
 	clr	idx
@@ -776,11 +869,42 @@ inject:
 	ldaa	injsw			; release
 	staa	SWIO
 ij_end:	rts
-ij_go:	tst	want
-	beq	ij_end
-	ldaa	tries			; never press on forever
+ij_go:	ldaa	dirload
+	beq	ij_op
+	; load a voice: MEMORY INT also leaves Edit, Function and the cartridge
+	dec	dirload
+	ldab	#SW_INT
+	cmpa	#2
+	beq	ij_dir
+	ldab	dirvoice
+ij_dir:	tba
+	jmp	press
+ij_op:	ldaa	tries			; never press on forever
 	cmpa	#60
-	bcc	ij_done
+	bcs	ij_opk
+	clr	opkeys
+	jmp	ij_done
+ij_opk:	ldab	opkeys			; operator on/off: buttons 1-6 in Edit
+	beq	ij_want
+	ldaa	INMODE
+	cmpa	#1
+	beq	ij_opb
+	ldaa	#SW_EDIT
+	jmp	press
+ij_opb:	clra				; lowest bit set = the button
+	ldx	#opbits
+ij_opl:	bitb	0,x
+	bne	ij_oph
+	inca
+	inx
+	bra	ij_opl
+ij_oph:	eorb	0,x
+	stab	opkeys
+	jmp	press
+opbits:	fcb	1,2,4,8,16,32
+ij_want:
+	tst	want
+	beq	ij_end
 	ldab	target
 	cmpb	#$FF
 	beq	ij_done
@@ -833,7 +957,8 @@ ij_button:
 ij_fnkey:
 	ldaa	#SW_FUNC
 	bra	press
-ij_val:	ldaa	pend
+ij_val:	clr	tries			; pend itself limits these presses
+	ldaa	pend
 	beq	ij_done
 	bmi	ij_no
 	deca
@@ -1353,6 +1478,17 @@ dir_names:
 	bne	dn_cur
 	ldab	PATCHNO
 dn_cur:	stab	cur
+	cmpb	dirprev			; voice changed: the cursor follows
+	bne	dn_seed
+	ldaa	dircur
+	cmpa	#$FF
+	bne	dn_go
+dn_seed:
+	stab	dirprev
+	tst	dirload
+	bne	dn_go
+	stab	dircur
+dn_go:
 	ldx	#VOICES+118
 	stx	src
 	ldx	#pos(3,1)
@@ -1366,8 +1502,12 @@ dn_voice:
 	ldab	#A_NUM
 	ldaa	vno
 	cmpa	cur
-	bne	dn_n1
+	bne	dn_nc
 	ldab	#A_CURN
+	bra	dn_n1
+dn_nc:	cmpa	dircur
+	bne	dn_n1
+	ldab	#A_TGT
 dn_n1:	ldx	dst
 	ldaa	num
 	lsra
@@ -1384,8 +1524,12 @@ dn_n1:	ldx	dst
 	ldab	#A_NAME
 	ldaa	vno
 	cmpa	cur
-	bne	dn_a1
+	bne	dn_ac
 	ldab	#A_CURV
+	bra	dn_a1
+dn_ac:	cmpa	dircur
+	bne	dn_a1
+	ldab	#A_TGT
 dn_a1:	cmpa	#32
 	bcs	dn_a2
 	ldab	#A_EMPTY
@@ -1556,13 +1700,23 @@ t_common:
 	fcb	A_TOP
 	fcc	"Voice"
 	fcb	0
+	fdb	0
+
+t_keye:
 	fdb	pos(25,1)
 	fcb	A_HELP
-	fcc	"F10 Panel/Editor  F1 Page"
+	fcc	"F10 Panel  F1 Directory/Edit"
 	fcb	0
-	fdb	pos(25,29)
+	fdb	pos(25,31)
 	fcb	A_CRED
 	fcc	"Tab Func"
+	fcb	0
+	fdb	0
+
+t_keyp:
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"Panel keys active - F10 for Editor"
 	fcb	0
 	fdb	0
 
@@ -1575,6 +1729,24 @@ t_dir:
 	fcb	A_BAR
 	fcc	"         Midi Ch=   "
 	fcb	0
+	fdb	0
+
+t_dire:
+	fdb	pos(20,1)
+	fcb	A_HELP
+	fcc	"Arrows      choose a voice"
+	fcb	0
+	fdb	pos(21,1)
+	fcb	A_HELP
+	fcc	"Enter       load it"
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Loading replaces unsaved edits."
+	fcb	0
+	fdb	0
+
+t_dirp:
 	fdb	pos(20,1)
 	fcb	A_HELP
 	fcc	"1-8 Q-I A-K Z-,   buttons 1-32"
@@ -1608,9 +1780,9 @@ t_edhd:
 	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP
-	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
+	fcc	"Arrows  - = value  PgDn/Up 10  1-6 OP"
 	fcb	0
-	fdb	pos(24,1)
+	fdb	pos(24,29)		; the live help line uses cells 1-27
 	fcb	A_HELP
 	fcc	"F2 LFO/PEG"
 	fcb	0

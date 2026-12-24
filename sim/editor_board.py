@@ -16,6 +16,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex]
 Keys: F1 F2 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+ENTER KPENTER 1-6 (operator on/off),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
 
@@ -35,7 +36,10 @@ KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
         "UP": (0x75, 1), "DOWN": (0x72, 1),
         "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "DEC": (0x6C, 1),
         "INC": (0x71, 1), "PGUP": (0x7D, 1), "PGDN": (0x7A, 1),
-        "MINUS": (0x4E, 0), "EQ": (0x55, 0)}
+        "MINUS": (0x4E, 0), "EQ": (0x55, 0),
+        "ENTER": (0x5A, 0), "KPENTER": (0x5A, 1),
+        "1": (0x16, 0), "2": (0x1E, 0), "3": (0x26, 0), "4": (0x25, 0),
+        "5": (0x2E, 0), "6": (0x36, 0)}
 
 
 class Editor:
@@ -46,6 +50,7 @@ class Editor:
         self.wrk = bytearray(2048)
         self.scr = bytearray(4096)
         self.kev = None            # (code, flags) waiting
+        self.keys_on = True        # F10: the PC keyboard drives the editor
         self.taps = []             # (main cycle, switch, pressed)
         self.cpu = HD6303(self.read, self.write)
 
@@ -64,7 +69,7 @@ class Editor:
         if 0x4000 <= a < 0x5000:
             return self.scr[a - 0x4000]
         if a == 0x5000:
-            return int(self.vblank()) | 2 | 4
+            return int(self.vblank()) | 2 | (4 if self.keys_on else 0)
         if a == 0x5001:
             return self.b.leds[1]
         if a == 0x5002:

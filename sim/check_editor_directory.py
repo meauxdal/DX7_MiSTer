@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+# Copyright (C) 2026 Elle Ball
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+"""Check the Directory's voice selection, the operator keys and long value
+changes against Yamaha v1.8.
+
+Usage: python sim/check_editor_directory.py [directory|reload|help|cartridge|
+                                             operators|steps ...]
+The sections are independent, so they can run side by side; default all.
+"""
+
+import sys
+from pathlib import Path
+
+from editor_board import Board, Editor, KEYS, run
+
+CURRENT, CURSOR, PLAIN = 0xF8, 0x1B, 0x17     # voice number attributes
+
+
+class Bench:
+    def __init__(self):
+        root = Path(__file__).resolve().parents[1]
+        rom = root / "rom"
+        self.b = Board((rom / "DX7-V1-8/DX7-V1-8.OBJ").read_bytes(),
+                       (rom / "dx7/hd6805s1p-a33.ic13").read_bytes())
+        self.b.ram[:4096] = (rom / "DX7-ROM1A.syx").read_bytes()[6:4102]
+        self.ed = Editor(self.b, (root / "sim/out/editor.bin").read_bytes())
+        # Wait out the splash screen: EDIT pressed during it makes the
+        # firmware act on a stale last button (OP1 goes off).
+        self.wait("boot", lambda: "INTERNAL VOICE" in self.b.lcd.lines()[0],
+                  5.0)
+
+    def key(self, name, seconds=.12):
+        code, extended = KEYS[name]
+        run(self.b, self.ed, seconds, [(0, code, extended)])
+
+    def panel(self, switch):
+        mask = 1 << (switch % 8)
+        self.b.sub.panel[switch // 8] |= mask
+        run(self.b, self.ed, .10)
+        self.b.sub.panel[switch // 8] &= ~mask
+        run(self.b, self.ed, .21)
+
+    def wait(self, what, test, seconds=1.0):
+        for _ in range(int(seconds / .02)):
+            if test():
+                return
+            run(self.b, self.ed, .02)
+        assert test(), (what, self.b.lcd.lines(), self.ed.text())
+
+    def ram(self, address):
+        return self.b.ram[address - 0x1000]
+
+    def number_attr(self, voice):
+        return self.ed.attr_at(3 + voice % 16, 1 + voice // 16 * 13)
+
+    def page(self, title):
+        return self.ed.text().splitlines()[2].startswith(title)
+
+    def loaded(self, voice):
+        """The firmware plays this internal voice: number, name, LCD."""
+        name = bytes(self.b.ram[voice * 128 + 118:voice * 128 + 128])
+        lcd = "".join(self.b.lcd.lines())
+        return (self.ram(0x20A1) == 0 and self.ram(0x20AF) == 0
+                and self.ram(0x209D) == voice
+                and bytes(self.b.ram[0x1091:0x109B]) == name
+                and name.decode("ascii") in lcd)
+
+    def cursor(self, voice):
+        self.wait(f"cursor {voice}",
+                  lambda: self.number_attr(voice) == CURSOR)
+
+
+def check_directory():
+    t = Bench()
+    start = t.ram(0x209D)
+    t.panel(0)                                  # voice 1
+    t.wait("voice 1", lambda: t.loaded(0) and t.number_attr(0) == CURRENT)
+    t.key("UP")                                 # wraps to 32
+    t.cursor(31)
+    t.key("DOWN")
+    t.key("RIGHT")
+    t.cursor(16)
+    t.key("DOWN")
+    t.cursor(17)
+    assert t.number_attr(16) == PLAIN
+    assert t.loaded(0) and not t.ed.taps, "browsing must not press buttons"
+    t.key("ENTER")
+    t.wait("load 18", lambda: t.loaded(17) and t.number_attr(17) == CURRENT)
+    t.key("LEFT")
+    t.cursor(1)
+    t.panel(4)                                  # panel picks voice 5
+    t.wait("follow panel", lambda: t.number_attr(4) == CURRENT)
+    assert t.number_attr(1) == PLAIN, "the cursor follows the panel"
+    print(f"PASS: Directory cursor, wrapping, Enter, panel sync ({start=})")
+
+
+def check_reload():
+    # Enter while the firmware is in Edit with a changed voice
+    t = Bench()
+    t.panel(4)
+    t.panel(36)
+    t.wait("edit", lambda: t.page("Voice Edit"))
+    t.panel(6)
+    t.key("INC", .3)
+    t.key("F1")
+    t.wait("Directory", lambda: t.page("Directory"))
+    assert t.ram(0x20A1) == 1
+    t.key("DOWN")
+    t.cursor(5)
+    t.key("ENTER", .05)
+    t.key("F1")                                 # straight on to Edit
+    t.wait("load 6 from edit mode", lambda: t.loaded(5))
+    run(t.b, t.ed, .2)
+    assert t.page("Voice Edit"), "loading must not flip the page back"
+    name = bytes(t.b.ram[5 * 128 + 118:6 * 128]).decode("ascii").rstrip()
+    assert name in t.ed.text().splitlines()[3]
+    print("PASS: Enter from edit mode, then straight to the Edit page")
+
+
+def check_help():
+    t = Bench()
+    t.wait("Editor help", lambda: "Enter" in t.ed.text().splitlines()[21])
+    t.ed.keys_on = False
+    t.wait("Panel help", lambda: "F1 STORE" in t.ed.text()
+           and "Panel keys active" in t.ed.text().splitlines()[25])
+    print("PASS: help follows the keyboard mode")
+
+
+def check_cartridge():
+    t = Bench()
+    t.b.ram[0x10AF] = 1                         # a cartridge voice plays
+    t.wait("no current voice", lambda: all(
+        t.number_attr(v) != CURRENT for v in range(32)))
+    t.key("DOWN")
+    t.cursor(0)
+    t.key("DOWN")
+    t.key("KPENTER")
+    t.wait("load 2", lambda: t.loaded(1) and t.number_attr(1) == CURRENT)
+    print("PASS: internal voice loaded after a cartridge voice")
+
+
+def check_operators():
+    t = Bench()
+    t.key("F1")
+    t.wait("Edit page", lambda: t.page("Voice Edit"))
+    assert t.ram(0x20A1) == 0
+    all_on = t.ram(0x209B)
+    assert all_on == 0x3F, hex(all_on)
+    before = bytes(t.b.ram[0x1000:0x109B])
+    t.key("1", .04)                             # queued behind EDIT
+    t.key("6", .04)
+    t.key("3", .04)
+    t.wait("OP1, OP3, OP6 off", lambda: t.ram(0x209B) == 0b010110)
+    for op, row, col, on in ((1, 9, 0, 0), (2, 9, 20, 1), (3, 14, 0, 0),
+                             (4, 14, 20, 1), (5, 19, 0, 1), (6, 19, 20, 0)):
+        want = 0x1A if on else 0xF5
+        t.wait(f"OP{op} title", lambda: t.ed.attr_at(row, col) == want)
+    for name in "136":
+        t.key(name, .25)
+    t.wait("all on", lambda: t.ram(0x209B) == 0x3F)
+    assert bytes(t.b.ram[0x1000:0x109B]) == before, "voice data changed"
+    rows = t.ed.text().splitlines()
+    assert "1-6 OP" in rows[23] and rows[24].endswith("F2 LFO/PEG"), rows[23:]
+    t.key("2", .3)
+    t.key("F2", .6)                             # editing still works after it
+    assert "Pitch EG" in t.ed.text().splitlines()[3]
+    t.wait("E29 selected", lambda: t.ram(0x20A3) == 28)
+    print("PASS: operator keys 1-6, titles, voice data, F2 hint")
+
+
+def check_steps():
+    t = Bench()
+    t.panel(36)
+    t.panel(9)                                  # LFO speed
+    t.wait("LFO speed", lambda: t.ram(0x20A3) == 9)
+    # 80 steps: the editor used to give up 60 presses after the last key
+    t.b.ram[0x1000 + 137] = 19
+    for _ in range(8):
+        t.key("PGUP", .1)
+    t.wait("19 to 99", lambda: t.ram(0x2000 + 137) == 99, 15)
+    run(t.b, t.ed, .3)
+    t.key("DEC", .3)
+    assert t.ram(0x2000 + 137) == 98, "leftover steps"
+    print("PASS: an 80-step change arrives complete")
+
+
+CHECKS = {"directory": check_directory, "reload": check_reload,
+          "help": check_help, "cartridge": check_cartridge,
+          "operators": check_operators, "steps": check_steps}
+
+if __name__ == "__main__":
+    for section in sys.argv[1:] or CHECKS:
+        CHECKS[section]()

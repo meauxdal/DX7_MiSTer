@@ -2,14 +2,19 @@
 # Copyright (C) 2026 Elle Ball
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-"""Check the Function page against Yamaha v1.8 after building the editor ROM."""
+"""Check the Function page against Yamaha v1.8 after building the editor ROM.
 
+Usage: python sim/check_editor_function.py [settings|trips|controllers ...]
+The sections are independent, so they can run side by side; default all.
+"""
+
+import sys
 from pathlib import Path
 
 from editor_board import Board, Editor, KEYS, run
 
 
-def main():
+def check_section(section):
     root = Path(__file__).resolve().parents[1]
     rom = root / "rom"
     board = Board((rom / "DX7-V1-8/DX7-V1-8.OBJ").read_bytes(),
@@ -46,95 +51,106 @@ def main():
     key("TAB", .55)
     assert "Function" in editor.text().splitlines()[2]
     check(2, 5, "Poly", "POLY MODE")
-    key("DOWN")
-    bend_range = board.ram[0x1328] + 1
-    key("INC")
-    assert board.ram[0x1328] == bend_range < 12
-    check(3, 7, f"{bend_range:02d}", str(bend_range))
-    key("DOWN")
-    check(4, 9, "00", "P BEND STEP=")
-    key("INC")
-    assert board.ram[0x1329] == 1
-    check(4, 9, "01", "1")
-    key("UP")
-    check(3, 7, "12", "12")
-    key("DOWN")
-    key("DEC")
-    assert board.ram[0x1329] == 0
-    assert value(7) == f"{bend_range:02d}"
 
-    key("DOWN")
-    check(5, 11, "SUS-KEY P RETAIN", "SUS-KEY P RETAIN")
-    key("INC")
-    check(5, 11, "SUS-KEY P FOLLOW", "SUS-KEY P FOLLOW")
-    panel(1)
-    key("INC")
-    check(2, 5, "Mono", "MONO MODE")
-    assert value(11) == "FULL TIME PORTA"
-    panel(4)
-    check(5, 11, "FULL TIME PORTA", "FULL TIME PORTA")
-    key("DEC")
-    check(5, 11, "FINGERED PORTA", "FINGERED PORTA")
-    print("PASS: pitch bend range and step, all four Poly/Mono portamento labels")
-
-    key("DOWN")
-    check(6, 13, "off", "GLISSANDO=OFF")
-    key("INC")
-    check(6, 13, "on", "GLISSANDO=ON")
-    key("DEC")
-    check(6, 13, "off", "GLISSANDO=OFF")
-    key("DOWN")
-    port_time = board.ram[0x157D] + 10
-    key("PGUP", 1.2)
-    assert board.ram[0x157D] == port_time
-    check(7, 15, f"{port_time:02d}", str(port_time))
-    panel(1)
-    key("DEC")
-    check(2, 5, "Poly", "POLY MODE")
-    key("TAB")
-    assert "Directory" in editor.text()
-
-    panel(36)
-    panel(6)
-    algorithm = board.ram[0x1086]
-    key("TAB", .55)
-    check(2, 5, "Poly", "POLY MODE")
-    key("TAB")
-    assert "Voice Edit" in editor.text()
-    key("INC", .5)
-    assert board.ram[0x10A1] == 1 and board.ram[0x10A3] == 6
-    assert board.ram[0x1086] == algorithm + 1
-    key("F1")
-    assert "Directory" in editor.text()
-    key("F1")
-    assert "Voice Edit" in editor.text()
-    panel(39)
-    check(2, 5, "Poly", "POLY MODE")
-    for shortcut, label, button, addr, initial in (
-            ("F7", "Foot Controller", 21, 0x1338, 50),
-            ("F8", "Channel Aftertouch", 29, 0x133C, 50),
-            ("F9", "Breath Controller", 25, 0x133A, 0)):
-        key(shortcut)
-        assert label in editor.text()
-        check(button, 7, f"{initial:02d}", "RANGE")
+    if section == "settings":
+        key("DOWN")
+        bend_range = board.ram[0x1328] + 1
         key("INC")
-        assert board.ram[addr] == initial + 1
-        check(button, 7, f"{initial+1:02d}", "RANGE")
-        for index in range(3):
-            key("DOWN")
-            was_on = index == 0 and initial != 0
-            row = 9 + index * 2
-            check(button + index + 1, row, "on" if was_on else "off",
-                  "ON" if was_on else "OFF")
-            key("DEC" if was_on else "INC")
-            assert bool(board.ram[addr - 8] & (1 << index)) != was_on
-            check(button + index + 1, row, "off" if was_on else "on",
-                  "OFF" if was_on else "ON")
-        print("PASS:", label, "range, pitch, amplitude and EG bias")
-    key("F9")
-    check(2, 5, "Poly", "POLY MODE")
-    print("PASS: Glissando, Portamento Time, panel cursor sync, and Directory/Edit round trips")
+        assert board.ram[0x1328] == bend_range < 12
+        check(3, 7, f"{bend_range:02d}", str(bend_range))
+        key("DOWN")
+        check(4, 9, "00", "P BEND STEP=")
+        key("INC")
+        assert board.ram[0x1329] == 1
+        check(4, 9, "01", "1")
+        key("UP")
+        check(3, 7, "12", "12")
+        key("DOWN")
+        key("DEC")
+        assert board.ram[0x1329] == 0
+        assert value(7) == f"{bend_range:02d}"
+
+        key("DOWN")
+        check(5, 11, "SUS-KEY P RETAIN", "SUS-KEY P RETAIN")
+        key("INC")
+        check(5, 11, "SUS-KEY P FOLLOW", "SUS-KEY P FOLLOW")
+        panel(1)
+        key("INC")
+        check(2, 5, "Mono", "MONO MODE")
+        assert value(11) == "FULL TIME PORTA"
+        panel(4)
+        check(5, 11, "FULL TIME PORTA", "FULL TIME PORTA")
+        key("DEC")
+        check(5, 11, "FINGERED PORTA", "FINGERED PORTA")
+        print("PASS: pitch bend range and step, all four Poly/Mono portamento labels")
+    elif section == "trips":
+        panel(1)                  # Mono, with Portamento Mode selected
+        key("INC")
+        check(2, 5, "Mono", "MONO MODE")
+        panel(4)
+        check(5, 11, "FINGERED PORTA", "FINGERED PORTA")
+        key("DOWN")
+        check(6, 13, "off", "GLISSANDO=OFF")
+        key("INC")
+        check(6, 13, "on", "GLISSANDO=ON")
+        key("DEC")
+        check(6, 13, "off", "GLISSANDO=OFF")
+        key("DOWN")
+        port_time = board.ram[0x157D] + 10
+        key("PGUP", 1.2)
+        assert board.ram[0x157D] == port_time
+        check(7, 15, f"{port_time:02d}", str(port_time))
+        panel(1)
+        key("DEC")
+        check(2, 5, "Poly", "POLY MODE")
+        key("TAB")
+        assert "Directory" in editor.text()
+
+        panel(36)
+        panel(6)
+        algorithm = board.ram[0x1086]
+        key("TAB", .55)
+        check(2, 5, "Poly", "POLY MODE")
+        key("TAB")
+        assert "Voice Edit" in editor.text()
+        key("INC", .5)
+        assert board.ram[0x10A1] == 1 and board.ram[0x10A3] == 6
+        assert board.ram[0x1086] == algorithm + 1
+        key("F1")
+        assert "Directory" in editor.text()
+        key("F1")
+        assert "Voice Edit" in editor.text()
+        panel(39)
+        check(2, 5, "Poly", "POLY MODE")
+        print("PASS: Glissando, Portamento Time, panel cursor sync, "
+              "and Directory/Edit round trips")
+    else:
+        for shortcut, label, button, addr, initial in (
+                ("F7", "Foot Controller", 21, 0x1338, 50),
+                ("F8", "Channel Aftertouch", 29, 0x133C, 50),
+                ("F9", "Breath Controller", 25, 0x133A, 0)):
+            key(shortcut)
+            assert label in editor.text()
+            check(button, 7, f"{initial:02d}", "RANGE")
+            key("INC")
+            assert board.ram[addr] == initial + 1
+            check(button, 7, f"{initial+1:02d}", "RANGE")
+            for index in range(3):
+                key("DOWN")
+                was_on = index == 0 and initial != 0
+                row = 9 + index * 2
+                check(button + index + 1, row, "on" if was_on else "off",
+                      "ON" if was_on else "OFF")
+                key("DEC" if was_on else "INC")
+                assert bool(board.ram[addr - 8] & (1 << index)) != was_on
+                check(button + index + 1, row, "off" if was_on else "on",
+                      "OFF" if was_on else "ON")
+            print("PASS:", label, "range, pitch, amplitude and EG bias")
+        key("F9")
+        check(2, 5, "Poly", "POLY MODE")
 
 
 if __name__ == "__main__":
-    main()
+    for name in sys.argv[1:] or ("settings", "trips", "controllers"):
+        assert name in ("settings", "trips", "controllers"), name
+        check_section(name)
