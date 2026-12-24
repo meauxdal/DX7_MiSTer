@@ -15,6 +15,10 @@
 // 208 of 240 lines and 75% of the width, inside a CRT's overscan. Around
 // it is the border colour. Attribute byte = fg << 4 | bg, MSX palette.
 //
+// Cells 36-39 of rows 0 and 1 show the DX7's two 7-segment LED digits,
+// covering the editor's text there. They are lit straight from the LED
+// latches, so any segment pattern shows as the firmware sent it.
+//
 // The pixel pipeline is three ce deep: coordinates -> screen/DDRAM read ->
 // glyph row read -> pixel; syncs and blanking are delayed to match.
 
@@ -41,7 +45,11 @@ module dx7_video (
 	input  logic        lcd_on,
 	input  logic        lcd_cursor,
 	input  logic        lcd_blink,
-	input  logic [6:0]  lcd_cursor_idx
+	input  logic [6:0]  lcd_cursor_idx,
+
+	// the LED digits, active low, bit 0 = a ... bit 6 = g
+	input  logic [7:0]  led_l,
+	input  logic [7:0]  led_r
 );
 	// ---------------------------------------------------------------- timing
 	logic [1:0] cdiv = '0;
@@ -87,10 +95,43 @@ module dx7_video (
 	wire in_lcd   = in_grid && row < 5'd2 && col >= LCD_C0 &&
 	                col < LCD_C0 + 6'd16;
 
+	// ------------------------------------------------------- LED digits
+	// Each digit is 17 x 27 with 3-pixel bars and a 1-pixel diagonal gap at
+	// every joint, after the proportions of keshikan's DSEG7 Classic Bold.
+	// The height is odd so g has a centre line; LY is even so that 240p,
+	// which shows the even lines, stays symmetrical too.
+	localparam [9:0] LX0 = 10'd514, LX1 = 10'd536, LY = 10'd34;
+	localparam [2:0] SEG_NONE = 3'd7;
+
+	// segment (0 = a ... 6 = g) at a pixel of the digit, or SEG_NONE
+	function automatic logic [2:0] led_seg(input logic [4:0] dx, dy);
+		logic       left, top;
+		logic [4:0] ex, ey, d;       // distance to side, top/bottom, centre
+		left = dx < 5'd8;
+		top  = dy < 5'd13;
+		ex   = left ? dx : 5'd16 - dx;
+		ey   = top ? dy : 5'd26 - dy;
+		d    = 5'd13 - ey;
+		if (ey < 5'd3 && ex > ey)
+			led_seg = top ? 3'd0 : 3'd3;
+		else if (d < 5'd2 && ex > d)
+			led_seg = 3'd6;
+		else if (ex < 5'd3 && ey > ex && d > ex)
+			led_seg = left ? (top ? 3'd5 : 3'd4) : (top ? 3'd1 : 3'd2);
+		else
+			led_seg = SEG_NONE;
+	endfunction
+
+	wire in_led   = in_grid && row < 5'd2 && col >= 6'd36;
+	wire led_dig  = x >= LX1;                      // 0 left, 1 right
+	wire [9:0] lx = x - (led_dig ? LX1 : LX0), ly = y - LY;
+	wire led_box  = lx < 10'd17 && ly < 10'd27;
+
 	wire vs_on_15 = ((vc > 10'd243) || (vc == 10'd243 && hc >= 10'd659)) &&
 	                ((vc < 10'd246) || (vc == 10'd246 && hc < 10'd659));
 
-	logic       s1_vis, s1_hs, s1_vs, s1_grid, s1_lcd;
+	logic       s1_vis, s1_hs, s1_vs, s1_grid, s1_lcd, s1_led, s1_dig;
+	logic [2:0] s1_seg;
 	logic [2:0] s1_px, s1_py;
 
 	always_ff @(posedge clk) if (ce) begin
@@ -101,6 +142,9 @@ module dx7_video (
 		s1_vs   <= tv15k ? vs_on_15 : (vc >= 10'd490 && vc < 10'd492);
 		s1_grid <= in_grid;
 		s1_lcd  <= in_lcd;
+		s1_led  <= in_led;
+		s1_dig  <= led_dig;
+		s1_seg  <= led_box ? led_seg(lx[4:0], ly[4:0]) : SEG_NONE;
 		s1_px   <= gpx;
 		s1_py   <= gpy;
 		scr_a   <= 11'({row, 5'd0}) + 11'({row, 3'd0}) + 11'(col);
@@ -111,16 +155,21 @@ module dx7_video (
 	// scr_ch/scr_at/dd_q are read on the clk after stage 1, so ready here.
 	logic       s2_vis, s2_hs, s2_vs, s2_grid, s2_lcd, s2_cg, s2_atcur;
 	logic       s2_curs;
+	logic       s2_led, s2_seg, s2_lit;            // LED area, segment, lit
 	logic [2:0] s2_px;
 	logic [7:0] s2_at;
 	logic [10:0] font_a;
 
+	wire [7:0] led = s1_dig ? led_r : led_l;
 	wire [7:0] code = s1_lcd ? dd_q : scr_ch;
 
 	always_ff @(posedge clk) if (ce) begin
 		{s2_vis, s2_hs, s2_vs, s2_grid, s2_lcd} <=
 			{s1_vis, s1_hs, s1_vs, s1_grid, s1_lcd};
 		s2_px    <= s1_px;
+		s2_led   <= s1_led;
+		s2_seg   <= s1_seg != SEG_NONE;
+		s2_lit   <= !led[s1_seg];
 		s2_at    <= scr_at;
 		s2_cg    <= s1_lcd && dd_q[7:4] == 4'h0;
 		s2_atcur <= dd_a == lcd_cursor_idx;
@@ -174,6 +223,8 @@ module dx7_video (
 			{r, g, b} <= 24'h000000;
 		else if (s2_lcd)
 			{r, g, b} <= lcd_on && lcd_dot ? 24'h1F2A16 : 24'h8FA463;
+		else if (s2_led)
+			{r, g, b} <= !s2_seg ? 24'h000000 : s2_lit ? 24'hFF281E : 24'h300806;
 		else if (s2_grid)
 			{r, g, b} <= msx(glyph[3'd5 - s2_px] ? s2_at[7:4] : s2_at[3:0]);
 		else

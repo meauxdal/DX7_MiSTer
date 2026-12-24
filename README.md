@@ -159,6 +159,7 @@ No Yamaha firmware is included or built into the core: boot0.rom and boot1.rom a
 - Raph Levien's measurements of the DX7 envelope generator, as published in msfa (Apache-2.0), and the measured hold times, detune curve and amp mod scaling from Dexed (GPL-3.0): the EGS constants in rtl/sound/dx7_egs.sv and sim/egs_model.py.
 - MAME's dx7 driver, used as a reference for the memory map and CPU cycle counts.
 - Hitachi's HD6301/HD6303 handbook (tools/gen_hd6303_ucode.py), HD6805S1 and HD44780U data sheets (the LCD font in tools/gen_lcd_font.py).
+- The Editor's LED digits are our own drawing, inspired by the DSEG7 Classic Bold typeface by [keshikan](https://www.keshikan.net). No DSEG font data is included.
 - The Yamaha DX7 Technical Analysis and service documentation.
 
 LLM assistance was used in the creation of this core.

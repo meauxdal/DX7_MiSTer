@@ -16,7 +16,7 @@ Goal: a TV screen that works like Yamaha's 1984 MSX "DX7 Voicing Program" (YRM-1
 ### 1. Screen geometry (CRT safe)
 
 - A 40 x 26 character grid, 12 x 16 page pixels per cell = 480 x 416, centred on the 640 x 480 page (x 80..559, y 32..447). In 240p that is 208 of 240 lines and 75% of the active width: inside the usual overscan on a consumer CRT, with a plain border colour around it like the MSX.
-- Rows 0-1, cells 12-27: the real 16 x 2 LCD (HD44780 DDRAM with A00 font and CGRAM, drawn live by the video hardware) as the "message area", the place YRM-103 had one. The rest of rows 0-1 belongs to the editor (LED digits shown as "Voice nn"). Rows 2-25: the editor (24 rows, the MSX screen height).
+- Rows 0-1, cells 12-27: the real 16 x 2 LCD (HD44780 DDRAM with A00 font and CGRAM, drawn live by the video hardware) as the "message area", the place YRM-103 had one. The rest of rows 0-1 belongs to the editor (the two LED digits are drawn as real 7-segment digits in cells 36-39 by dx7_video.sv, straight from the LED latches). Rows 2-25: the editor (24 rows, the MSX screen height).
 - Editor program ROM: 8 KB at $E000-$FFFF (phase 2 outgrew 4 KB).
 - Font (as built): one 6 x 8 ROM, rtl/mem/ed_font.hex from tools/gen_ed_font.py: the HD44780 A00 glyphs we already draw for the LCD, in 6-wide cells, plus editor graphics (bars, boxes, cursor) at $80-$9F, drawn at 2x. The old font8x8.hex (MiSTer charrom derived, a release blocker) has been deleted.
 - Colours: the 16-colour MSX TMS9918 palette, one fg/bg attribute byte per cell. Bars, boxes and the ALG diagram are custom characters (like the LCD's CGRAM), not bitmap graphics. EG/scaling graphs come last (see phases).
@@ -97,6 +97,6 @@ The last row is a help line naming the DX7 button for the parameter under the cu
 
 ## Open questions
 
-- Keep the LED voice number digits somewhere on screen (header), or is the LCD strip enough?
+- Decided (2026-12-24): the LED voice number stays in the header, as 7-segment digits.
 - Font: own 6x8 at 2x (recommended), or keep the 8x8 at 1.5x until later?
 - Decided (2026-11-23): editor CPU = a second HD6303 instance running our own program, assembled with asl.

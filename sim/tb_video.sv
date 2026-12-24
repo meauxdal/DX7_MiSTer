@@ -11,7 +11,7 @@
 // CPU's 128 bytes of on-chip RAM), e.g. in edit mode for the Edit page.
 //
 // vsim ... +bank=<.syx> +out=sim/out/video.ppm [+tv15k=1] [+nofw=1]
-//          [+ram=<hex>]
+//          [+ram=<hex>] [+leds=<left,right latch bytes, hex, active low>]
 
 `timescale 1ns/1ps
 
@@ -31,6 +31,7 @@ module tb_video;
 	logic [10:0] scr_a;
 	logic [7:0]  scr_ch, scr_at;
 	logic [3:0]  border;
+	logic [7:0]  led_l = 8'hFF, led_r = ~8'h6D;   // dark, "5"
 
 	// editor CPU E cycle: every 4 clk, as in DX7.sv
 	logic [1:0] ed_div = 0;
@@ -54,7 +55,7 @@ module tb_video;
 		.clk(clk), .reset(reset), .ce(ce_ed),
 		.dx_a(dx_a), .dx_q(dx_q),
 		.vblank(vblank), .rom_ok(rom_ok),
-		.led_l(8'hFF), .led_r(~8'h6D),          // dark, "5"
+		.led_l(led_l), .led_r(led_r),
 		.key(11'd0), .key_en(1'b1), .sw_inj(),
 		.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border)
 	);
@@ -65,17 +66,20 @@ module tb_video;
 		.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
 		.dd_a(dd_a), .dd_q(dd_q), .cg_a(cg_a), .cg_q(cg_q),
 		.lcd_on(1'b1), .lcd_cursor(1'b1), .lcd_blink(1'b0),
-		.lcd_cursor_idx(7'd47)
+		.lcd_cursor_idx(7'd47),
+		.led_l(led_l), .led_r(led_r)
 	);
 
 	initial begin
 		string l1, l2, fn, fbank, fram;
+		logic [15:0] leds;
 		int fd, n, x, y, lines, t15, nofw;
 		logic [7:0] syx [4104];
 		if (!$value$plusargs("out=%s", fn)) fn = "sim/out/video.ppm";
 		if (!$value$plusargs("bank=%s", fbank)) fbank = "rom/DX7-ROM1A.syx";
 		if ($value$plusargs("tv15k=%d", t15)) tv15k = t15 != 0;
 		if ($value$plusargs("nofw=%d", nofw)) rom_ok = nofw == 0;
+		if ($value$plusargs("leds=%h", leds)) {led_l, led_r} = leds;
 
 		// DX7 RAM: the bank (bulk dump payload = packed internal memory)
 		// at $1000, current voice 5 (index 4), internal, MIDI channel 1

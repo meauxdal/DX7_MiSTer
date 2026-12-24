@@ -414,7 +414,8 @@ dx7_video video
 	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
 	.dd_a(lcd_dd_a), .dd_q(lcd_dd_q), .cg_a(lcd_cg_a), .cg_q(lcd_cg_q),
 	.lcd_on(lcd_on), .lcd_cursor(lcd_cursor), .lcd_blink(lcd_blink),
-	.lcd_cursor_idx(lcd_cursor_idx)
+	.lcd_cursor_idx(lcd_cursor_idx),
+	.led_l(led_l), .led_r(led_r)
 );
 
 assign CLK_VIDEO = clk_sys;
