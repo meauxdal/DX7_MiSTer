@@ -15,7 +15,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex]
-Keys: F1 F2 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+Keys: F1 F2 F3 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
 ENTER KPENTER 1-6 (operator on/off),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
@@ -31,7 +31,7 @@ from hd6303 import HD6303  # noqa: E402
 EDRATIO = 2
 FRAME = E_HZ / 60
 # DEC / INC are the Home / Delete keys (-1 / +1)
-KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
+KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
         "F9": (0x01, 0), "TAB": (0x0D, 0),
         "UP": (0x75, 1), "DOWN": (0x72, 1),
         "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "DEC": (0x6C, 1),
@@ -44,7 +44,7 @@ KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
 
 class Editor:
     def __init__(self, board, rom):
-        assert len(rom) == 8192
+        assert len(rom) == 16384
         self.b = board
         self.rom = rom
         self.wrk = bytearray(2048)
@@ -58,8 +58,8 @@ class Editor:
         return (self.b.cpu.cycles % FRAME) < FRAME * 0.07
 
     def read(self, a):
-        if a >= 0xE000:
-            return self.rom[a - 0xE000]
+        if a >= 0xC000:
+            return self.rom[a - 0xC000]
         if 0x0800 <= a < 0x1000:
             return self.wrk[a - 0x0800]
         if 0x1000 <= a < 0x2800:

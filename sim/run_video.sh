@@ -7,7 +7,8 @@
 # sim/out/video.png (480p), video15.png (240p) and nofw.png (no firmware).
 # With the firmware there, sim/editor_board.py first runs it with the
 # editor (panel EDIT, then EG RATE: OP6 rate 1 selected) and its RAM gives
-# the Edit page, edit.png.
+# the Edit page, edit.png. Panel E23 gives the keyboard scaling view, ks.png.
+# The simulations run side by side.
 # Usage: sh sim/run_video.sh [bank .syx]
 set -e
 cd "$(dirname "$0")/.."
@@ -17,21 +18,31 @@ mkdir -p sim/out
 [ -d sim/work_cpu ] || vlib sim/work_cpu >/dev/null
 vlog -sv -quiet -work sim/work_cpu rtl/cpu/hd6303.sv \
 	rtl/board/dx7_editor.sv rtl/board/dx7_video.sv sim/tb_video.sv
-run() {
-	vsim -c -quiet -lib sim/work_cpu tb_video +bank="$BANK" "$@" \
+run() {		# picture name, simulator arguments
+	name=$1
+	shift
+	vsim -c -quiet -l "sim/out/$name.vsim.log" -lib sim/work_cpu tb_video \
+		+bank="$BANK" +out="sim/out/$name.ppm" "$@" \
 		-do "run -all; quit -f" | tr -d '\r' | grep "tb_video\|Error\|Fatal"
 }
-run +out=sim/out/video.ppm
-run +out=sim/out/video15.ppm +tv15k=1
-run +out=sim/out/nofw.ppm +nofw=1
-PNGS="video video15 nofw"
+fw_run() {	# picture name, panel steps: firmware first, then the picture
+	python -I sim/editor_board.py "$FW" --bank "$BANK" --boot 2 \
+		--steps "$2" --ram "sim/out/$1_ram.hex" >"sim/out/$1.log"
+	run "$1" +ram="sim/out/$1_ram.hex"
+}
 FW=rom/DX7-V1-8/DX7-V1-8.OBJ
+PNGS="video video15 nofw"
+# old pictures must not pass for new ones
+for f in $PNGS edit ks; do : >"sim/out/$f.ppm"; done
+run video &
+run video15 +tv15k=1 &
+run nofw +nofw=1 &
 if [ -f "$FW" ]; then
-	python -I sim/editor_board.py "$FW" --bank "$BANK" --steps "P36 P20" \
-		--ram sim/out/ed_ram.hex | tr -d '\r' | head -3
-	run +out=sim/out/edit.ppm +ram=sim/out/ed_ram.hex
-	PNGS="$PNGS edit"
+	fw_run edit "P36 P20" &
+	fw_run ks "P36 P22" &
+	PNGS="$PNGS edit ks"
 fi
+wait
 for f in $PNGS; do
 	python -I sim/ppm2png.py sim/out/$f.ppm
 done

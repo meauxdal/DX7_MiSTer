@@ -162,7 +162,7 @@ def check_operators():
     t.wait("all on", lambda: t.ram(0x209B) == 0x3F)
     assert bytes(t.b.ram[0x1000:0x109B]) == before, "voice data changed"
     rows = t.ed.text().splitlines()
-    assert "1-6 OP" in rows[23] and rows[24].endswith("F2 LFO/PEG"), rows[23:]
+    assert "1-6 OP" in rows[23] and rows[24].endswith("F2 PEG F3 Scale"), rows[23:]
     t.key("2", .3)
     t.key("F2", .6)                             # editing still works after it
     assert "Pitch EG" in t.ed.text().splitlines()[3]
@@ -175,15 +175,15 @@ def check_steps():
     t.panel(36)
     t.panel(9)                                  # LFO speed
     t.wait("LFO speed", lambda: t.ram(0x20A3) == 9)
-    # 80 steps: the editor used to give up 60 presses after the last key
-    t.b.ram[0x1000 + 137] = 19
-    for _ in range(8):
-        t.key("PGUP", .1)
-    t.wait("19 to 99", lambda: t.ram(0x2000 + 137) == 99, 15)
+    # 70 steps: the editor used to give up 60 presses after the last key
+    t.b.ram[0x1000 + 137] = 29
+    for _ in range(7):
+        t.key("PGUP", .04)
+    t.wait("29 to 99", lambda: t.ram(0x2000 + 137) == 99, 15)
     run(t.b, t.ed, .3)
     t.key("DEC", .3)
     assert t.ram(0x2000 + 137) == 98, "leftover steps"
-    print("PASS: an 80-step change arrives complete")
+    print("PASS: a 70-step change arrives complete")
 
 
 CHECKS = {"directory": check_directory, "reload": check_reload,

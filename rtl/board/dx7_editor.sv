@@ -26,7 +26,7 @@
 //                write: anything clears bit 7
 //   $5006        write: press (bit 7 = 1) or release (bit 7 = 0) panel
 //                switch n (bits 5-0, as dx7_panel_kbd: code $50 + n)
-//   $E000-$FFFF  program ROM, 8 KB (vectors at the top)
+//   $C000-$FFFF  program ROM, 16 KB (vectors at the top)
 //
 // Timing: ce as for hd6303.sv; it must be at least 4 clk apart, because a
 // read here is a registered block RAM read (address one clk after ce,
@@ -80,12 +80,12 @@ module dx7_editor #(
 	wire sel_fw  = addr[15:7] == 9'h060;               // $3000-$307F
 	wire sel_scr = addr[15:12] == 4'h4;                // $4000-$4FFF
 	wire sel_io  = addr[15:12] == 4'h5;                // $5000-$5FFF
-	wire sel_rom = addr[15:13] == 3'b111;
+	wire sel_rom = addr[15:14] == 2'b11;
 
 	assign dx_a = sel_fw ? {6'h3F, addr[6:0]} : addr[12:0] - 13'h1000;
 
 	// ----------------------------------------------------- memories
-	(* ramstyle = "M10K" *) logic [7:0] rom [8192];
+	(* ramstyle = "M10K" *) logic [7:0] rom [16384];
 	(* ramstyle = "M10K" *) logic [7:0] wrk [2048];
 	(* ramstyle = "M10K" *) logic [7:0] chr [2048];
 	(* ramstyle = "M10K" *) logic [7:0] atr [2048];
@@ -104,7 +104,7 @@ module dx7_editor #(
 	logic [7:0] rom_q, wrk_q, chr_q, atr_q;
 	wire  [10:0] cell_a = addr[11:1];
 
-	always_ff @(posedge clk) rom_q <= rom[addr[12:0]];
+	always_ff @(posedge clk) rom_q <= rom[addr[13:0]];
 
 	always @(posedge clk) begin
 		if (wr && sel_wrk) wrk[addr[10:0]] <= dout;

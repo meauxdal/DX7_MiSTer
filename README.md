@@ -87,6 +87,7 @@ The **Directory** lists the internal voices. Move the yellow cursor with the arr
 | --- | --- |
 | `F1` | Switch between Directory and Edit |
 | `F2` in Edit | Switch between LFO and pitch envelope (Pitch EG) |
+| `F3` in Edit | Switch the operator blocks between envelopes (EG) and keyboard scaling: left/right curve and depth, break point (BP) |
 | `Tab` | Open Function or return to the previous page |
 | `F7` / `F8` / `F9` in Function | Open Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
 | Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |

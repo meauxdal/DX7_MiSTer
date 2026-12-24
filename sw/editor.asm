@@ -14,7 +14,8 @@
 ; Edit page, play mode the Directory, and FUNCTION shows the Function page.
 ;
 ; F10 hands the PC keyboard to the editor (rows 0-1 say which).
-; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, and F7-F9
+; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, F3
+; swaps the operators' EGs and keyboard scaling, and F7-F9
 ; toggle controller settings in Function.
 ; the cursor keys move the Edit page cursor, 1-6 switch operators, and
 ; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
@@ -127,12 +128,14 @@ num	rmb	1			; voice number, BCD
 vno	rmb	1			; voice index 0-47
 cur	rmb	1			; current internal voice 0-31, $FF none
 fwok	rmb	1			; STAT bit 1 this frame
-shown	rmb	1			; keys << 6 | page << 4 | funcview << 2 | fwok | pitchview
+shown	rmb	1			; opview << 7 | keys << 6 | page << 4 | funcview << 2 | fwok | pitchview
 page	rmb	1			; 0 Directory, 1 Edit, 2 Function
 voicepg	rmb	1			; most recent Directory or Edit view
 prevmd	rmb	1			; INMODE last frame
 prevpar	rmb	1			; last edit parameter, $FF outside edit mode
 pitchview rmb	1			; block B: 0 LFO, 1 Pitch EG
+opview	rmb	1			; operators: 0 EG, 1 keyboard scaling
+nfld	rmb	1			; fields in this view
 funcview rmb	1			; 0 general, 1 foot, 2 breath, 3 aftertouch
 arg	rmb	1			; value argument
 tmp	rmb	2
@@ -157,7 +160,7 @@ dirload	rmb	1			; 2: press MEMORY INT, 1: the voice, 0 idle
 opkeys	rmb	1			; operator buttons to press, bit 0 = OP1
 
 ; ---------------------------------------------------------------- code
-	org	$E000
+	org	$C000
 reset:
 	lds	#$0FFF			; stack at the top of work RAM
 	ldaa	#$FF
@@ -170,6 +173,7 @@ reset:
 	clr	page
 	clr	voicepg
 	clr	pitchview
+	clr	opview
 	clr	funcview
 	clr	want
 	clr	pend
@@ -218,7 +222,10 @@ fr_lay:	ldaa	page			; firmware there or not, other page:
 	asla
 	asla
 	oraa	tmp
-	cmpa	shown
+	tst	opview
+	beq	fr_op
+	oraa	#$80
+fr_op:	cmpa	shown
 	beq	fr_same
 	staa	shown
 	jsr	layout
@@ -310,6 +317,11 @@ lay_voice:
 	jsr	texts
 	ldx	#t_edit
 	jsr	texts
+	ldx	#t_eg
+	tst	opview
+	beq	lay_ov
+	ldx	#t_ks
+lay_ov:	jsr	texts
 	ldx	#t_lfo
 	tst	pitchview
 	beq	lay_b
@@ -440,10 +452,23 @@ kp_f2:
 	ldaa	pitchview
 	eora	#1
 	staa	pitchview
-	ldaa	#BLOCKB
-	staa	target
+	jsr	blockb
+	stab	target
 	jmp	mv_set
 kp_controllers:
+	cmpb	#$04			; F3: EG / keyboard scaling (Edit)
+	bne	kp_ctrlkeys
+	ldaa	page
+	cmpa	#1
+	bne	kp_f3end
+	ldaa	opview
+	eora	#1
+	staa	opview
+	jsr	opfirst
+	jmp	mv_set
+kp_f3end:
+	rts
+kp_ctrlkeys:
 	ldaa	#1
 	cmpb	#$83			; F7 foot
 	beq	kp_ctrl
@@ -592,28 +617,9 @@ mv_page:
 	clr	target			; no cursor yet: the first field
 	bra	mv_set
 mv_nb:	jsr	fldptr
-	ldaa	page
-	cmpa	#1
-	bne	mv_nav
-	tst	pitchview
-	beq	mv_nav
-	ldab	target
-	cmpb	#BLOCKB
-	bcc	mv_nav
-	ldaa	#4
-	mul
-	addd	#pitchnav
-	std	fptr
-	ldx	fptr
-	ldab	tmp
-	abx
-	ldaa	0,x
-	bra	mv_target
-mv_nav:
 	ldab	tmp
 	abx
 	ldaa	8,x
-mv_target:
 	staa	target
 mv_set:	clr	pend
 	clr	tries
@@ -676,7 +682,21 @@ fb_edit:
 	beq	fb_pitch
 	cmpa	#29
 	beq	fb_pitch
-	cmpa	#8			; E9-E15, LFO
+	cmpa	#20			; E21/E22, operator EG rate/level
+	bcs	fb_lfo
+	cmpa	#24			; E23-E25, break point, curve, depth
+	bhi	fb_end
+	tst	want
+	bne	fb_end
+	clrb
+	cmpa	#22
+	bcs	fb_op
+	incb
+fb_op:	cmpb	opview
+	beq	fb_end
+	stab	opview
+	jmp	opfirst
+fb_lfo:	cmpa	#8			; E9-E15, LFO
 	bcs	fb_end
 	cmpa	#14
 	bhi	fb_end
@@ -691,9 +711,10 @@ fb_target:
 	beq	fb_end
 	stab	pitchview
 	ldab	target
-	cmpb	#BLOCKB
-	bcs	fb_end
-	ldab	#BLOCKB
+	stab	tmp
+	jsr	blockb
+	cmpb	tmp
+	bhi	fb_end			; the cursor was not in block B
 	stab	target
 fb_end:	rts
 
@@ -731,16 +752,45 @@ sp_target:
 	rts
 
 ; fldptr: B = field index -> X = its record (12 bytes)
+; fldtab: X = the field table of the Edit view shown; keeps A and B
+fldtab:	pshb
+	ldab	opview
+	aslb
+	orab	pitchview
+	aslb
+	ldx	#fldtabs
+	abx
+	ldx	0,x
+	pulb
+	rts
+
+; blockb: B = the first field of block B in this view
+blockb:	ldab	#BLOCKB_EG
+	tst	opview
+	beq	bb_end
+	ldab	#BLOCKB_KS
+bb_end:	rts
+
+; opfirst: target = the selected operator's first EG or scaling field
+opfirst:
+	ldab	#5			; SELOP 0 = OP6, but OP1 comes first
+	subb	SELOP
+	bcc	of_op
+	clrb
+of_op:	ldaa	#EGSTEP
+	tst	opview
+	beq	of_mul
+	ldaa	#KSSTEP
+of_mul:	mul
+	addb	#OPFIELDS
+	stab	target
+	rts
+
 fldptr:
-	ldx	#fld_tab
 	ldaa	page
 	cmpa	#PAGE_FUNC
 	beq	fp_func
-	tst	pitchview
-	beq	fp_offset
-	cmpb	#BLOCKB
-	bcs	fp_offset
-	ldx	#pitchfields-12*BLOCKB
+	jsr	fldtab
 	bra	fp_offset
 fp_func:
 	ldx	#funfields
@@ -773,7 +823,14 @@ findfw:
 ff_none:
 	rts
 ff_edit:
-	ldx	#fld_tab
+	ldab	opview
+	aslb
+	orab	pitchview
+	ldx	#nfields
+	abx
+	ldab	0,x
+	stab	nfld
+	jsr	fldtab
 	clr	idx
 ff_lp:	ldaa	3,x
 	cmpa	CURPAR
@@ -799,18 +856,7 @@ ff_nx:	ldab	#12
 	abx
 	inc	idx
 	ldaa	idx
-	tst	pitchview
-	beq	ff_lfo
-	cmpa	#BLOCKB
-	bne	ff_pend
-	ldx	#pitchfields
-	bra	ff_lp
-ff_pend:
-	cmpa	#NPITCH
-	bne	ff_lp
-	bra	ff_end
-ff_lfo:
-	cmpa	#NFIELD
+	cmpa	nfld
 	bne	ff_lp
 	bra	ff_end
 ff_func:
@@ -1105,6 +1151,11 @@ ctrlfields:
 edit_draw:
 	ldx	#ev_edit
 	bsr	edit_values
+	ldx	#ev_eg
+	tst	opview
+	beq	ev_ops
+	ldx	#ev_ks
+ev_ops:	bsr	edit_values
 	ldx	#ev_lfo
 	tst	pitchview
 	beq	ev_block
@@ -1174,7 +1225,7 @@ hi_lp:	ldaa	attr
 ; operator for f_opon
 fmt_tab:
 	fdb	f_d2, f_d1, f_det, f_note, f_onoff, f_wave, f_freq, f_name
-	fdb	f_opon, f_alg, f_mode
+	fdb	f_opon, f_alg, f_mode, f_bp, f_curve
 
 getv:	ldx	#EDBUF
 	ldab	arg
@@ -1230,6 +1281,59 @@ fn_d:	stab	tmp
 	ldaa	tmp
 	adda	#'1'
 	jmp	putc
+
+; break point 0-99 = A-1 to C8: note, sharp if any, octave; 4 cells
+f_bp:	jsr	getv
+	adda	#9			; semitones above C-1
+	clrb
+fb2_lp:	cmpa	#12
+	bcs	fb2_d
+	suba	#12
+	incb
+	bra	fb2_lp
+fb2_d:	stab	tmp
+	asla
+	tab
+	ldx	#notenm
+	abx
+	stx	src
+	ldaa	0,x
+	jsr	putc
+	clr	cnt			; cells still blank at the end
+	ldx	src			; (putc changes X)
+	ldaa	1,x
+	cmpa	#' '
+	beq	fb2_o
+	jsr	putc
+	inc	cnt
+fb2_o:	ldaa	tmp
+	bne	fb2_p
+	ldaa	#'-'			; octave -1
+	jsr	putc
+	inc	cnt
+	ldaa	#2
+fb2_p:	adda	#'0'-1
+	jsr	putc
+fb2_sp:	ldaa	cnt
+	cmpa	#2
+	bcc	fb2_e
+	ldaa	#' '
+	jsr	putc
+	inc	cnt
+	bra	fb2_sp
+fb2_e:	rts
+
+f_curve:
+	jsr	getv
+	anda	#3
+	asla
+	asla
+	tab
+	ldx	#curvenm
+	abx
+	ldaa	#4
+	staa	cnt
+	jmp	putn
 
 f_onoff:
 	jsr	getv
@@ -1462,7 +1566,7 @@ hl_op:	ldaa	hf
 	suba	SELOP
 	jsr	putc
 hl_pad:	ldx	dst			; blank the rest of the old text
-	cpx	#pos(24,28)
+	cpx	#pos(24,24)
 	bcc	hl_end
 	ldaa	#' '
 	jsr	putc
@@ -1665,6 +1769,7 @@ s_rat:	fcc	"Rat"
 s_fix:	fcc	"Fix"
 notenm:	fcc	"C C#D D#E F F#G G#A A#B "
 wavenm:	fcc	"Tri   SawDn SawUp Square Sine  S/Hold      "
+curvenm: fcc	"-LIN-EXP+EXP+LIN"
 s_play:	fcc	"Play mode"
 	fcb	0
 s_func:	fcc	"Function mode"
@@ -1782,9 +1887,9 @@ t_edhd:
 	fcb	A_HELP
 	fcc	"Arrows  - = value  PgDn/Up 10  1-6 OP"
 	fcb	0
-	fdb	pos(24,29)		; the live help line uses cells 1-27
+	fdb	pos(24,24)		; the live help line uses cells 1-23
 	fcb	A_HELP
-	fcc	"F2 LFO/PEG"
+	fcc	"F2 PEG F3 Scale"
 	fcb	0
 	fdb	0
 
