@@ -79,6 +79,8 @@ class Song:
         self.t = 0
         self.events = []        # (ms, MIDI bytes)
         self.cues = []          # (ms, section, text)
+        self.steps = []         # what each play() did, for compare_tx7.py
+        self.voice = None
         self.section = ""
         self.send(0xB0, 127, 0)                 # poly
         self.send(0xB0, 65, 0)                  # portamento off
@@ -98,11 +100,15 @@ class Song:
         self.cues.append((self.t, self.section, text))
 
     def load(self, v):
+        self.voice = v
         self.events.append((self.t, dump(v)))
         self.wait(SETTLE)
 
     def play(self, notes, on, off, text, velocity=100):
         self.cue(text)
+        self.steps.append({"t": self.t, "on": on, "off": off,
+                           "notes": list(notes), "voice": self.voice,
+                           "section": self.section, "text": text})
         for n in notes:
             self.send(0x90, n, velocity)
         self.wait(on)

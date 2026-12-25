@@ -74,3 +74,18 @@ On the TX7:
 4. Record `tx7_test.mid` in one take.
 
 On the core, turn Memory Protect Internal off and set MIDI SYS INFO to AVAIL (README, "Load a bank through MIDI", steps 1 and 2), leave Volume Boost at 0 dB, and play the same file on MIDI channel 1. Record once with Output Filter on and once with it off.
+
+### Comparing the recordings
+
+```
+python tools/compare_tx7.py --tx7 tx7.wav --core filter_on.wav --dry filter_off.wav
+```
+
+Any one of the three is enough, so the TX7 can be checked against our models before the core is recorded. The tool needs numpy and `rom/DX7-ROM1A.syx`. It finds the test in the recording, corrects the clock from the two sync tones, takes the TX7's two extra poles out of its readings and prints one column per recording beside the value our models predict. It covers noise floor, filter response (with the best-fitting shift of the corners), images, slow decay, voice summing, operator and carrier levels, modulation and feedback depth, and the factory voices.
+
+- **Modulation and feedback depth** are given in octaves from our model. 0 means the assumed width is right; +1 or -1 means one bit more or less.
+- **Feedback near +2.56 octaves** in every step would mean something else: that algorithm 32's level cut (COM) does not reach the fed back signal. Our model says it does, which nothing we have confirms.
+- **Images** need a recording above 50 kHz; 96 kHz shows them up to 47 kHz. They also give the OPS sample rate.
+- A warning about note timing means a dropout or a missed note. Record again.
+
+`python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
