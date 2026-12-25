@@ -40,6 +40,7 @@ module tb_save;
 
 	// --------------------------------------------------------- cartridge
 	logic        protect = 0, bank_b = 0, inserted, prot, c_we = 0;
+	logic        has_protect, has_ab;
 	logic [11:0] c_a = 0, e_a = 0;
 	logic [7:0]  c_d = 0, c_q, e_q;
 	dx7_cart #(.MS(MS)) cart (
@@ -50,6 +51,7 @@ module tb_save;
 		.sd_buff_dout(sd_buff_dout), .sd_buff_din(sd_buff_din[1]),
 		.sd_buff_wr(sd_buff_wr), .flush(flush), .protect(protect),
 		.bank_b(bank_b), .inserted(inserted), .protected_o(prot),
+		.has_protect(has_protect), .has_ab(has_ab),
 		.a(c_a), .we(c_we), .d(c_d), .q(c_q), .ed_a(e_a), .ed_q(e_q));
 
 	int errors = 0;
@@ -272,7 +274,7 @@ module tb_save;
 		protect = 0;
 		hps.mount(1, 4104, 1); idle();
 		cpoke(2000, 9); ms(1200); idle();
-		check("read-only file", prot && inserted && cart.mem[2000] == 3
+		check("read-only file", prot && !has_protect && inserted && cart.mem[2000] == 3
 		      && hps.writes[1] == 0);
 		// not a bulk dump, wrong size, empty
 		hps.data[1][3] = 8'h00;
@@ -285,6 +287,7 @@ module tb_save;
 		for (int i = 0; i < 4096; i++) hps.data[1][i] = pat(i, 9);
 		hps.mount(1, 4096); idle();
 		check("raw", inserted && cart_is(9));
+		check("raw has no A/B switch", has_protect && !has_ab);
 		clear_counts();
 		cpoke('hE00, 8'hAA); ms(1200); idle();
 		check("raw saved", hps.touched[1] == 'h80
@@ -297,6 +300,7 @@ module tb_save;
 		end
 		hps.mount(1, 8192); idle();
 		check("bank A", inserted && cart_is(30));
+		check("both switches", has_protect && has_ab);
 		cpoke(7, 99);
 		bank_b = 1; idle();
 		check("bank B", inserted && cart_is(20));
@@ -307,7 +311,7 @@ module tb_save;
 		      && hps.data[1][4096 + 8] == pat(8, 30));
 		bank_b = 0; idle();
 		hps.mount(1, 0); idle();
-		check("taken out", !inserted);
+		check("taken out", !inserted && !has_protect && !has_ab);
 		cpoke(0, 1);
 		check("no write without one", cart.mem[0] != 1);
 		$display("tb_save: cartridge done");

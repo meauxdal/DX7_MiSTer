@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Run the 31,250-baud MIDI-to-audio test with Verilator and the local ROMs.
-# Pass +startup_bank to check startup bank loading through the HPS file slot.
+# Pass +startup_bank to check banks picked in the OSD and the one sent at launch.
 # Pass +volume_boost to check gain and clipping at the core audio outputs.
 # Pass +dac to check MIDI volume and the output filter option.
 # Pass +play to test the PC keyboard and save sim/out/midi/play.ppm.

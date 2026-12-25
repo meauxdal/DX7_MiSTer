@@ -48,31 +48,43 @@ assign BUTTONS = 0;
 
 // Files: games/DX7/boot0.rom = main CPU firmware (16 KB), boot1.rom =
 // sub-CPU mask ROM (2 KB); Main_MiSTer sends each at core load with
-// ioctl_index = N << 6. F1 plays a voice file into MIDI in (.syx as is,
-// .rom/.bin = raw 4096-byte cartridge dump wrapped as a bulk dump). SC0
+// ioctl_index = N << 6. FC2 loads a bank into the internal voices, F1
+// plays a voice file into MIDI in; for both, .syx is a bulk dump and .bin
+// or .rom a raw cartridge dump (told apart by the upper index bits). SC0
 // must come before FC2: MiSTer sends the remembered files in this order,
-// and a startup bank has to replace the voices of the battery memory.
+// and the last bank has to replace the voices of the battery memory.
+//
+// Once a file is mounted its row shows only the file name, so each SC row
+// stays right below the heading that says what it is. The front page has
+// 15 rows, all that MiSTer shows without scrolling.
+// status_menumask: 0 = no write protect switch, 1 = no A/B switch
 `include "build_id.v"
 localparam CONF_STR = {
 	"DX7;UART31250,MIDI31250;",
+	"-,INTERNAL;",
+	"SC0,NVR,Battery memory;",
+	"FC2,SYXBINROM,Load bank;",
+	"O[12],Startup voices,Battery,Last bank;",
+	"-;",
+	"-,CARTRIDGE;",
+	"SC1,SYXBINROM,Insert;",
+	"D0O[19],Write protect,On,Off;",
+	"D1O[20],A/B switch,A,B;",
+	"-;",
 	"O[17],Interface,Panel and Editor,Play;",
-	"-;",
-	"SC0,NVR,Battery Memory;",
-	"SC1,SYXBINROM,Cartridge;",
-	"O[19],Cartridge Protect,On,Off;",
-	"O[20],Cartridge Bank,A,B;",
-	"-;",
-	"F1,SYXROMBIN,Send Voices to MIDI In;",
-	"O[12],Auto-load Startup Bank,Off,On;",
-	"FC2,SYX,Select Startup Bank;",
-	"-;",
-	"O[10],User Port MIDI In,Off,On;",
-	"O[11],OPS test tone,Off,On;",
-	"O[15:13],Volume Boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
-	"O[18],Output Filter,On,Off;",
-	"-;",
-	"O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
-	"O[16],Video,240p 15kHz,480p 31kHz;",
+	"P1,Audio & Video;",
+	"P1-;",
+	"P1O[15:13],Volume boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
+	"P1O[18],Output filter,On,Off;",
+	"P1-;",
+	"P1O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"P1O[16],Video,240p 15kHz,480p 31kHz;",
+	"P1-;",
+	"P1O[11],Test tone,Off,On;",
+	"P2,MIDI;",
+	"P2-;",
+	"P2F1,SYXBINROM,Send as MIDI;",
+	"P2O[10],User port MIDI in,Off,On;",
 	"-;",
 	"R[0],Reset;",
 	"J1,+1 / Load Voice,-1,Next View,LFO / Pitch EG,-10,+10,Function,Directory / Edit;",
@@ -86,6 +98,7 @@ wire         forced_scandoubler;
 wire   [1:0] buttons;
 wire [127:0] status;
 reg          play_swap = 0;
+wire         cart_wp, cart_ab;
 wire  [10:0] ps2_key;
 wire  [31:0] joystick_0;
 wire   [7:0] uart_mode;
@@ -121,7 +134,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2)) hps_io
 	.status(status),
 	.status_in({status[127:18], ~status[17], status[16:0]}),
 	.status_set(play_swap),
-	.status_menumask(16'd0),
+	.status_menumask({14'd0, ~cart_ab, ~cart_wp}),
 	.ps2_key(ps2_key),
 	.joystick_0(joystick_0),
 
@@ -260,6 +273,7 @@ dx7_cart cart
 	.sd_buff_wr(sd_buff_wr),
 	.flush(OSD_STATUS), .protect(~status[19]), .bank_b(status[20]),
 	.inserted(cart_in), .protected_o(cart_prot),
+	.has_protect(cart_wp), .has_ab(cart_ab),
 	.a(cart_a), .we(cart_we), .d(cart_d), .q(cart_q),
 	.ed_a(ed_cart_a), .ed_q(ed_cart_q)
 );
@@ -268,12 +282,15 @@ wire bank_busy, bank_we;
 wire [11:0] bank_addr;
 wire [7:0] bank_data;
 
-// FC2 remembers the selected file and sends it on core launch as well
-// as selection. Reset the synth while committing the bank.
+// A bank picked in the OSD goes in at once. MiSTer also sends the last one
+// at every launch, but before the saved options: the bank waits until
+// MiSTer releases the reset, and goes in only if Startup voices says so.
+// The synth is held in reset while the bank is copied.
 dx7_boot_bank startup_bank
 (
-	.clk(clk_sys), .enabled(status[12]), .hold(nv_busy),
-	.dl(ioctl_download && ioctl_index == 16'd2),
+	.clk(clk_sys), .launch(status[0]), .reload(status[12]), .hold(nv_busy),
+	.dl(ioctl_download && ioctl_index[5:0] == 6'd2),
+	.raw(ioctl_index[7:6] != 2'd0),
 	.wr(ioctl_wr), .addr(ioctl_addr), .data(ioctl_dout),
 	.busy(bank_busy), .ram_we(bank_we), .ram_addr(bank_addr), .ram_data(bank_data)
 );

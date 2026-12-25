@@ -47,7 +47,7 @@ The TX7 uses the same component values here, so a TX7 recording can check this f
 - **Filter on:** the voices play as evenly spaced slots at 785.5 kHz, the two holds are summed and the filter runs at that rate. Even and odd voices alternate between the holds. The SH1/SH2 question changes only details far above the audio band.
 - **Filter off:** the sum of 16 voices per sample, with the volume steps applied. Both paths have the same pass-band level (0.03 dB apart at 1 kHz).
 - One shared multiplier runs one first-order and two second-order sections in 27 of about 64 clocks per slot. The filter is within 0.05 dB of the IC54 circuit up to 20 kHz. Drop the option first if resources ever run short; the 2026-12-24 build uses 35% of ALMs and 37% of DSP blocks.
-- The hardware averages the voices, so 16 full-scale voices do not clip. The DAC output has room for that too, at the same level as before. Only the final 16-bit output clips, after Volume Boost, from about half of that maximum.
+- The hardware averages the voices, so 16 full-scale voices do not clip. The DAC output has room for that too, at the same level as before. Only the final 16-bit output clips, after Volume boost, from about half of that maximum.
 - Not modelled: resistor tolerance, DAC settling and noise (no source gives values, so they wait for recordings), the small RC poles around the op-amps (0.1 dB at 16 kHz) and the coupling capacitors (a high-pass near 16 Hz).
 
 ## TX7 recording
@@ -73,7 +73,7 @@ On the TX7:
 3. Play `tx7_level.mid` and set the input gain so its loudest part peaks near -6 dBFS. Leave the gain alone from here on.
 4. Record `tx7_test.mid` in one take.
 
-On the core, turn Memory Protect Internal off and set MIDI SYS INFO to AVAIL (README, "Load a bank through MIDI", steps 1 and 2), leave Volume Boost at 0 dB, and play the same file on MIDI channel 1. Record once with Output Filter on and once with it off.
+On the core, turn Memory Protect Internal off and set MIDI SYS INFO to AVAIL (README, "Load a bank through MIDI", steps 1 and 2), leave Volume boost at 0 dB, and play the same file on MIDI channel 1. Record once with Output filter on and once with it off.
 
 ### Comparing the recordings
 

@@ -60,7 +60,43 @@ module tb_system;
 		@(negedge clk);
 	endtask
 
+	// a raw dump; an 8192-byte one has the bank in its second half
+	task automatic send_raw(input int length, input int corrupt_at = -1);
+		@(negedge clk);
+		ioctl_index = 16'h42;
+		ioctl_download = 1;
+		for (int i = 0; i < length; i++) begin
+			@(negedge clk);
+			ioctl_wr = 1;
+			ioctl_addr = 27'(i);
+			ioctl_dout = length == 8192 && i < 4096 ? 8'h55 : bank[6 + i % 4096];
+			if (i == corrupt_at) ioctl_dout[7] = 1;
+			if (dut.bank_busy) $fatal(1, "Import started before end of file");
+		end
+		@(negedge clk);
+		ioctl_wr = 0;
+		ioctl_download = 0;
+		@(negedge clk);
+	endtask
+
+	// the bank goes in now, with the CPU in reset; clear = undo it
+	task automatic expect_import(input string what, input logic clear);
+		repeat (4) @(negedge clk);
+		if (!dut.bank_busy) $fatal(1, "%s was rejected", what);
+		repeat (4100) begin
+			@(negedge clk);
+			if (!dut.reset) $fatal(1, "%s: CPU not held in reset", what);
+		end
+		if (dut.bank_busy) $fatal(1, "%s: import did not finish", what);
+		for (int i = 0; i < 4096; i++) begin
+			if (dut.board.ram[i] !== bank[6 + i])
+				$fatal(1, "%s: voice RAM mismatch at %0d", what, i);
+			if (clear) dut.board.ram[i] = 8'h00;
+		end
+	endtask
+
 	task automatic expect_no_import();
+		repeat (4) @(negedge clk);
 		if (dut.bank_busy || dut.bank_we) $fatal(1, "Unexpected import");
 		for (int i = 0; i < 4096; i++)
 			if (dut.board.ram[i] !== 8'h00) $fatal(1, "Unexpected RAM write at %0d", i);
@@ -406,7 +442,8 @@ module tb_system;
 			dut.hps_io.files.data[0][6144 + i] =
 				8'(72'h44_58_37_4E_56_52_41_4D_01 >> (8 * (8 - i)));
 		for (int i = 0; i < 4104; i++) dut.hps_io.files.data[1][i] = rom3[i];
-		status[12] = 1;
+		if (dut.hps_io.status_menumask != 16'd3) $fatal(1, "Cartridge switches not greyed out");
+		status[0] = 1;                       // as MiSTer does at launch
 		reset = 0;
 		fork
 			begin
@@ -420,9 +457,13 @@ module tb_system;
 		load_rom(0);
 		load_rom(1);
 		#1ms;
+		status[12] = 1;                      // the saved options come late
+		status[0] = 0;
+		repeat (4) @(negedge clk);
 		wait (!dut.nv_busy && !dut.bank_busy);
 		#10us;
 		if (dut.reset || !dut.cart_in) $fatal(1, "Not running, or no cartridge");
+		if (dut.hps_io.status_menumask != 16'd2) $fatal(1, "Write protect greyed out, or A/B not");
 		for (int i = 0; i < 4096; i++)
 			if (dut.board.ram[i] !== bank[6 + i] ||
 			    dut.nvram.mem[i] !== bank[6 + i])
@@ -489,16 +530,22 @@ module tb_system;
 			$finish;
 		end
 		if ($test$plusargs("startup_bank")) status[0] = 1;
-	reset = 0;
-		load_rom(0);
-		load_rom(1);
+		reset = 0;
+		if (!$test$plusargs("startup_bank")) begin
+			load_rom(0);
+			load_rom(1);
+		end
 		if ($test$plusargs("startup_bank")) begin
+			// At launch MiSTer sets the reset bit, sends the last bank, loads
+			// the saved options, sends the ROMs and then releases the reset.
+			send_bank(4104);
 			expect_no_import();
-			send_bank(4104);             // disabled
+			status[0] = 0;              // Startup voices = Battery
 			expect_no_import();
 			status[12] = 1;
-			repeat (16) @(negedge clk);
-			expect_no_import();         // enabling does not replay the skipped bank
+			expect_no_import();         // changing it does not bring the bank back
+			status[12] = 0;
+			// Files picked in the OSD count whatever Startup voices says
 			send_bank(4103);             // truncated
 			expect_no_import();
 			send_bank(4105);             // trailing byte
@@ -507,14 +554,30 @@ module tb_system;
 			expect_no_import();
 			send_bank(4104, 3);          // wrong format
 			expect_no_import();
+			send_raw(4095);
+			expect_no_import();
+			send_raw(5000);
+			expect_no_import();
+			send_raw(4096, 100);         // not voice data
+			expect_no_import();
 			send_bank(4104);
-			if (!dut.bank_busy) $fatal(1, "Valid bank was rejected");
-			repeat (4097) @(negedge clk);
-			if (dut.bank_busy) $fatal(1, "Import did not finish");
-			for (int i = 0; i < 4096; i++)
-				if (dut.board.ram[i] !== bank[6 + i]) $fatal(1, "Voice RAM mismatch at %0d", i);
-			$display("PASS: only the enabled, complete, valid bank reached voice RAM");
-			status[0] = 0;              // MiSTer releases reset after startup transfers
+			expect_import("Picked .syx", 1);
+			send_raw(4096);
+			expect_import("Picked raw dump", 1);
+			send_raw(8192);
+			expect_import("Picked two-bank dump", 1);
+			$display("PASS: picked banks load at once, bad files change nothing");
+			status = 128'd1;             // launch, with Startup voices = Last bank
+			send_bank(4104);
+			expect_no_import();
+			status[12] = 1;
+			expect_no_import();
+			load_rom(0);
+			load_rom(1);
+			expect_no_import();
+			status[0] = 0;
+			expect_import("Bank sent at launch", 0);
+			$display("PASS: the last bank goes in when MiSTer releases the reset");
 			#1800ms;
 			if (dut.ops.areg[0] != 8'hAF)
 				$fatal(1, "Firmware did not activate BRASS 1 from the startup bank");

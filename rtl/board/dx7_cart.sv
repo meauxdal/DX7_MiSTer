@@ -44,6 +44,8 @@ module dx7_cart #(
 
 	output logic        inserted = 1'b0,
 	output logic        protected_o,
+	output logic        has_protect,         // the switches do something:
+	output logic        has_ab,              // for the OSD
 
 	// CPU; data the clk after the address
 	input  logic [11:0] a,
@@ -70,6 +72,8 @@ module dx7_cart #(
 	logic [6:0]  sum = '0;
 
 	assign protected_o = protect | readonly;
+	assign has_protect = mounted && !readonly;
+	assign has_ab      = mounted && dual;
 	// the second half of a dual dump is bank A
 	assign sd_lba = 32'(sector) + (dual && !bank ? 32'd8 : 32'd0);
 
