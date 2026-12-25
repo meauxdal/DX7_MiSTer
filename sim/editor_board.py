@@ -52,7 +52,7 @@ MSX = [bytes.fromhex(v) for v in (
 
 class Editor:
     def __init__(self, board, rom):
-        assert len(rom) == 16384
+        assert len(rom) == 24576
         self.b = board
         self.rom = rom
         self.wrk = bytearray(2048)
@@ -67,8 +67,10 @@ class Editor:
         return (self.b.cpu.cycles % FRAME) < FRAME * 0.07
 
     def read(self, a):
-        if a >= 0xC000:
-            return self.rom[a - 0xC000]
+        if a >= 0xA000:
+            return self.rom[a - 0xA000]
+        if 0x6000 <= a < 0x7000:
+            return self.b.read(a - 0x2000)      # the cartridge
         if 0x0800 <= a < 0x1000:
             return self.wrk[a - 0x0800]
         if 0x1000 <= a < 0x2800:
@@ -78,7 +80,8 @@ class Editor:
         if 0x4000 <= a < 0x5000:
             return self.scr[a - 0x4000]
         if a == 0x5000:
-            return int(self.vblank()) | 2 | (4 if self.keys_on else 0)
+            return (int(self.vblank()) | 2 | (4 if self.keys_on else 0)
+                    | (8 if getattr(self.b, "cart", None) else 0))
         if a == 0x5001:
             return self.b.leds[1]
         if a == 0x5002:

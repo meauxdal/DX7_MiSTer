@@ -58,6 +58,7 @@ module tb_video;
 	dx7_editor ed (
 		.clk(clk), .reset(reset), .ce(ce_ed),
 		.dx_a(dx_a), .dx_q(dx_q),
+		.cart_in(1'b0), .cart_a(), .cart_q(8'h00),
 		.vblank(vblank), .rom_ok(rom_ok),
 		.led_l(led_l), .led_r(led_r),
 		.key(11'd0), .key_en(1'b1), .sw_inj(),

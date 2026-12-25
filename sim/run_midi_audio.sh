@@ -10,6 +10,7 @@
 # Pass +bend to check MIDI pitch bend on a held note.
 # Pass +levels to check controller amplitude and EG bias on an AMS 3 carrier.
 # Pass +wheel to check CC1, CC4, pressure, sustain and capture Play controller values.
+# Pass +memory to start with a battery memory file and use a cartridge file.
 set -eu
 cd "$(dirname "$0")/.."
 out=sim/out/midi
@@ -20,7 +21,7 @@ printf '`define BUILD_DATE "sim"\n' > "$out/build_id.v"
 sources=$(awk '$3 == "SYSTEMVERILOG_FILE" { print $4 }' files.qip)
 if ! verilator --binary --timing -j 4 --top-module tb_system --Mdir "$out/obj" \
 	"-I$out" -Wno-fatal -Wno-PINMISSING -Wno-TIMESCALEMOD \
-	sim/stubs/stubs.sv $sources sim/tb_midi_audio.sv > "$out/compile.log" 2>&1; then
+	sim/stubs/stubs.sv sim/hps_files.sv $sources sim/tb_midi_audio.sv > "$out/compile.log" 2>&1; then
 	cat "$out/compile.log"
 	exit 1
 fi

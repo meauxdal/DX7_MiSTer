@@ -16,7 +16,8 @@
 //   $4000-$4FFF  screen: cell n at $4000 + 2n (character, then attribute:
 //                foreground colour << 4 | background colour, MSX palette)
 //   $5000        read: bit 0 vertical blank, bit 1 firmware loaded,
-//                bit 2 the PC keyboard drives the editor (not the panel)
+//                bit 2 the PC keyboard drives the editor (not the panel),
+//                bit 3 a cartridge is in the slot
 //                write: border colour (low 4 bits)
 //   $5001/$5002  read: the left / right LED digit segments (active low,
 //                bit 0 = a ... bit 6 = g, bit 7 = dp)
@@ -27,10 +28,11 @@
 //                write: anything clears bit 7
 //   $5006        write: press (bit 7 = 1) or release (bit 7 = 0) panel
 //                switch n (bits 5-0, as dx7_panel_kbd: code $50 + n)
+//   $6000-$6FFF  the cartridge, read only
 //   $8000-$9FFF  write: graphics laid over the screen. Pixel row p (0-7)
 //                of cell n (0-1023) at $8000 + 8n + p, bit 5 = left
 //                column. Set pixels show in the cell's foreground colour.
-//   $C000-$FFFF  program ROM, 16 KB (vectors at the top)
+//   $A000-$FFFF  program ROM, 24 KB (vectors at the top)
 //
 // Timing: ce as for hd6303.sv; it must be at least 4 clk apart, because a
 // read here is a registered block RAM read (address one clk after ce,
@@ -46,6 +48,11 @@ module dx7_editor #(
 	// the DX7's RAM, read only ($1000 -> 0)
 	output logic [12:0] dx_a,
 	input  logic [7:0]  dx_q,
+
+	// the cartridge, read only, data the clk after the address
+	input  logic        cart_in,
+	output logic [11:0] cart_a,
+	input  logic [7:0]  cart_q,
 
 	input  logic        vblank,
 	input  logic        rom_ok,
@@ -94,12 +101,15 @@ module dx7_editor #(
 	wire sel_scr = addr[15:12] == 4'h4;                // $4000-$4FFF
 	wire sel_io  = addr[15:12] == 4'h5;                // $5000-$5FFF
 	wire sel_bmp = addr[15:13] == 3'b100;              // $8000-$9FFF
-	wire sel_rom = addr[15:14] == 2'b11;
+	wire sel_crt = addr[15:12] == 4'h6;                // $6000-$6FFF
+	wire sel_rom = addr >= 16'hA000;
+
+	assign cart_a = addr[11:0];
 
 	assign dx_a = sel_fw ? {6'h3F, addr[6:0]} : addr[12:0] - 13'h1000;
 
 	// ----------------------------------------------------- memories
-	(* ramstyle = "M10K" *) logic [7:0] rom [16384];
+	(* ramstyle = "M10K" *) logic [7:0] rom [24576];
 	(* ramstyle = "M10K" *) logic [7:0] wrk [2048];
 	(* ramstyle = "M10K" *) logic [7:0] chr [2048];
 	(* ramstyle = "M10K" *) logic [7:0] atr [2048];
@@ -119,8 +129,9 @@ module dx7_editor #(
 
 	logic [7:0] rom_q, wrk_q, chr_q, atr_q;
 	wire  [10:0] cell_a = addr[11:1];
+	wire  [14:0] rom_a = addr[14:0] - 15'h2000;        // $A000 -> 0
 
-	always_ff @(posedge clk) rom_q <= rom[addr[13:0]];
+	always_ff @(posedge clk) rom_q <= rom[rom_a];
 
 	always @(posedge clk) begin
 		if (wr && sel_wrk) wrk[addr[10:0]] <= dout;
@@ -185,7 +196,7 @@ module dx7_editor #(
 	logic [7:0] io_q;
 	always_comb
 		case (addr[3:0])
-			4'd0:    io_q = {5'd0, key_en, rom_ok, vblank};
+			4'd0:    io_q = {4'd0, cart_in, key_en, rom_ok, vblank};
 			4'd1:    io_q = led_l;
 			4'd2:    io_q = led_r;
 			4'd3:    io_q = kev[7:0];
@@ -200,6 +211,7 @@ module dx7_editor #(
 		else if (sel_wrk)  din = wrk_q;
 		else if (sel_dx || sel_fw) din = dx_q;
 		else if (sel_scr)  din = addr[0] ? atr_q : chr_q;
+		else if (sel_crt)  din = cart_in ? cart_q : 8'hFF;
 		else if (sel_io)   din = io_q;
 		else               din = 8'hFF;
 	end

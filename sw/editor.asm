@@ -37,7 +37,7 @@
 
 ; ------------------------------------------------------------- hardware
 SCR	equ	$4000
-STAT	equ	$5000			; R: b0 vblank, b1 firmware, b2 keys
+STAT	equ	$5000			; R: b0 vblank, b1 firmware, b2 keys, b3 cartridge
 LEDL	equ	$5001			; LED segments, active low
 LEDR	equ	$5002
 KEYC	equ	$5003			; last PS/2 key code
@@ -49,6 +49,7 @@ BMP	equ	$8000			; W: graphics, cell * 8 + pixel row
 
 ; the DX7's RAM (symbols from the v1.8 disassembly)
 VOICES	equ	$1000			; 32 x 128 bytes, packed; name at +118
+CART	equ	$6000			; the cartridge's, in the same form
 EDBUF	equ	$2000			; M_PATCH_BUFFER_EDIT, 155 bytes
 FWCURVE	equ	$2187			; level scaling, 43 bytes per operator, OP6 first
 OPSTAT	equ	$209B			; operator on/off, bit 0 = OP6
@@ -78,6 +79,7 @@ FW_OSC	equ	FWRAM+$96		; E17 osc mode (0) / sync (1)
 SW_OPSEL equ	35
 SW_EDIT	equ	36
 SW_INT	equ	37
+SW_CRT	equ	38
 SW_FUNC	equ	39
 SW_NO	equ	40
 SW_YES	equ	41
@@ -146,7 +148,7 @@ attr	rmb	1			; attribute for the current text
 cnt	rmb	1
 num	rmb	1			; voice number, BCD
 vno	rmb	1			; voice index 0-47
-cur	rmb	1			; current internal voice 0-31, $FF none
+cur	rmb	1			; current voice 0-31, $FF: not in this Directory
 fwok	rmb	1			; STAT bit 1 this frame
 shown	rmb	1			; opview << 7 | keys << 6 | page << 4 | funcview << 2 | fwok | pitchview
 page	rmb	1			; 0 Directory, 1 Edit, 2 Function
@@ -176,7 +178,11 @@ insdn	rmb	1			; Ins held
 dircur	rmb	1			; Directory cursor 0-31, $FF: current voice
 dirprev	rmb	1			; current voice last frame
 dirvoice rmb	1			; voice being loaded
-dirload	rmb	1			; 2: press MEMORY INT, 1: the voice, 0 idle
+dirload	rmb	1			; 2: press MEMORY INT / CRT, 1: the voice, 0 idle
+dirsw	rmb	1			; which of the two
+dirview	rmb	1			; Directory of 0 internal, 1 cartridge voices
+dirmax	rmb	1			; voices there: 32, or 0 without a cartridge
+prevcrt	rmb	1			; CRTINT last frame
 opkeys	rmb	1			; operator buttons to press, bit 0 = OP1
 graph	rmb	1			; operators: 0 numbers, 1 graphs
 tscale	rmb	1			; graph width: 0.5 s << tscale
@@ -208,7 +214,7 @@ egtgt	rmb	4			; targets of the stages
 egq	rmb	4			; rates of the stages, 0-63
 
 ; ---------------------------------------------------------------- code
-	org	$C000
+	org	$A000
 reset:
 	lds	#$0FFF			; stack at the top of work RAM
 	ldaa	#$FF
@@ -235,7 +241,9 @@ reset:
 	clr	insdn
 	clr	dirload
 	clr	opkeys
+	clr	dirview
 	ldaa	#$FF
+	staa	prevcrt
 	staa	dircur
 	staa	dirprev
 
@@ -571,6 +579,7 @@ kp_controllers:
 	cmpb	#$04			; F3: EG / keyboard scaling (Edit)
 	bne	kp_ctrlkeys
 	ldaa	page
+	beq	kp_dirv
 	cmpa	#1
 	bne	kp_f3end
 	ldaa	opview
@@ -579,6 +588,13 @@ kp_controllers:
 	jsr	opfirst
 	jmp	mv_set
 kp_f3end:
+	rts
+kp_dirv:
+	ldaa	dirview			; internal / cartridge (Directory)
+	eora	#1
+	staa	dirview
+	ldaa	#$FF			; the cursor starts at the current voice
+	staa	dircur
 	rts
 kp_ctrlkeys:
 	ldaa	#1
@@ -650,8 +666,13 @@ kp_enter:
 	tst	page
 	bne	kp_ret
 	ldaa	dircur
-	cmpa	#32
+	cmpa	dirmax
 	bcc	kp_ret
+	ldab	#SW_INT
+	tst	dirview
+	beq	kp_int
+	incb				; SW_CRT
+kp_int:	stab	dirsw
 	staa	dirvoice
 	ldaa	#2
 	staa	dirload
@@ -724,7 +745,7 @@ kg_y:	cmpb	#$35			; Y: twice the time
 kg_set:	staa	tscale
 	rts
 ; joypad: A loads a voice in the Directory and is +1 elsewhere; X shows
-; the page's next view (Edit: EG, EG graphs, scaling, scaling graphs;
+; the page's next view (Directory: internal, cartridge; Edit: EG, EG graphs, scaling, scaling graphs;
 ; Function: foot, aftertouch, breath, general)
 kp_pad:	cmpb	#PAD_X
 	bhi	pd_end
@@ -738,8 +759,10 @@ kp_padx:
 	ldaa	page
 	cmpa	#PAGE_FUNC
 	beq	kp_padf
-	cmpa	#1
-	bne	pd_end
+	tsta
+	bne	kp_padg
+	jmp	kp_dirv
+kp_padg:
 	ldaa	graph			; numbers, graphs, the other numbers ...
 	eora	#1
 	staa	graph
@@ -1086,9 +1109,9 @@ inject:
 ij_end:	rts
 ij_go:	ldaa	dirload
 	beq	ij_op
-	; load a voice: MEMORY INT also leaves Edit, Function and the cartridge
+	; load a voice: the MEMORY buttons also leave Edit and Function
 	dec	dirload
-	ldab	#SW_INT
+	ldab	dirsw
 	cmpa	#2
 	beq	ij_dir
 	ldab	dirvoice
@@ -2528,8 +2551,35 @@ hl_end:	rts
 ; Three columns of 16: voices 1-32 from internal memory, 33-48 (the
 ; cartridge) empty for now. The current voice is highlighted.
 dir_names:
-	ldab	#$FF			; current voice, if it is internal
+	clra				; a voice from the other memory: go there
 	tst	CRTINT
+	beq	dn_crt
+	inca
+dn_crt:	cmpa	prevcrt
+	beq	dn_same
+	staa	prevcrt
+	staa	dirview
+dn_same:
+	; the title's second word, and how many voices there are
+	ldx	#pos(2,10)
+	stx	dst
+	ldaa	#A_HEAD
+	staa	attr
+	ldaa	#32
+	ldx	#s_int
+	tst	dirview
+	beq	dn_ttl
+	ldx	#s_crt
+	ldab	STAT
+	bitb	#8
+	bne	dn_ttl
+	clra
+	ldx	#s_nocrt
+dn_ttl:	staa	dirmax
+	jsr	puts
+	ldab	#$FF			; current voice, if it is in this list
+	ldaa	prevcrt
+	cmpa	dirview
 	bne	dn_cur
 	ldab	PATCHNO
 dn_cur:	stab	cur
@@ -2545,7 +2595,10 @@ dn_seed:
 	stab	dircur
 dn_go:
 	ldx	#VOICES+118
-	stx	src
+	tst	dirview
+	beq	dn_src
+	ldx	#CART+118
+dn_src:	stx	src
 	ldx	#pos(3,1)
 	stx	dst
 	ldaa	#1
@@ -2585,7 +2638,7 @@ dn_n1:	ldx	dst
 dn_ac:	cmpa	dircur
 	bne	dn_a1
 	ldab	#A_TGT
-dn_a1:	cmpa	#32
+dn_a1:	cmpa	dirmax
 	bcs	dn_a2
 	ldab	#A_EMPTY
 dn_a2:	stab	attr
@@ -2598,8 +2651,8 @@ dn_a2:	stab	attr
 	staa	cnt
 dn_ch:	ldaa	#'-'
 	ldab	vno
-	cmpb	#32
-	bcc	dn_put			; cartridge: dashes
+	cmpb	dirmax
+	bcc	dn_put			; no voice: dashes
 	ldx	src
 	ldaa	0,x
 	inx
@@ -2716,6 +2769,12 @@ segtab:	fcb	$3F,'0', $06,'1', $5B,'2', $4F,'3', $66,'4'
 ; ---------------------------------------------------------------- texts
 s_on:	fcc	"on "
 s_off:	fcc	"off"
+s_int:	fcc	"Internal  "
+	fcb	0
+s_crt:	fcc	"Cartridge "
+	fcb	0
+s_nocrt: fcc	"Empty Slot"
+	fcb	0
 s_rat:	fcc	"Rat"
 s_fix:	fcc	"Fix"
 notenm:	fcc	"C C#D D#E F F#G G#A A#B "
@@ -2795,6 +2854,10 @@ t_dire:
 	fdb	pos(21,1)
 	fcb	A_HELP
 	fcc	"Enter       load it"
+	fcb	0
+	fdb	pos(22,1)
+	fcb	A_HELP
+	fcc	"F3          internal / cartridge"
 	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP

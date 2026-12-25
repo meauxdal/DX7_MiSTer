@@ -16,7 +16,7 @@
 //   $280E/$280F  LED digits (segment bits, active low: bit 0 = a ...
 //                bit 6 = g, bit 7 = dp); $280E is the right digit
 //   $3000-$37FF  EGS (YM21290) registers, write only, A0-A7 decoded
-//   $4000-$4FFF  cartridge (none yet: reads $FF)
+//   $4000-$4FFF  cartridge (dx7_cart.sv; reads $FF without one)
 //   $C000-$FFFF  firmware EPROM (16 KB, loaded from boot0.rom)
 //
 // Port 2 goes through the 4053 (dx7_4053.sv): P20 = BUSY to the sub-CPU,
@@ -45,10 +45,26 @@ module dx7_main (
 	input  logic [13:0] rom_a,
 	input  logic [7:0]  rom_d,
 
-	// Validated startup bank, written while the CPU is held in reset.
-	input  logic        bank_we,
-	input  logic [11:0] bank_a,
-	input  logic [7:0]  bank_d,
+	// RAM loading ($1000 -> 0) while the CPU is held in reset: the
+	// startup bank and the battery memory
+	input  logic        ld_we,
+	input  logic [12:0] ld_a,
+	input  logic [7:0]  ld_d,
+
+	// every RAM write, for dx7_nvram.sv; changed = to another value
+	// (always set while loading)
+	output logic        ram_we,
+	output logic        ram_changed,
+	output logic [12:0] ram_wa,
+	output logic [7:0]  ram_wd,
+
+	// cartridge slot (dx7_cart.sv), read data the clk after the address
+	input  logic        cart_in,
+	input  logic        cart_prot,
+	output logic [11:0] cart_a,
+	output logic        cart_we,
+	output logic [7:0]  cart_d,
+	input  logic [7:0]  cart_q,
 
 	// sub-CPU side inputs (see dx7_sub.sv)
 	input  logic [60:0] kbd_brk,
@@ -118,6 +134,7 @@ module dx7_main (
 	wire wr = ce_e & ext & ~rw;
 	wire sel_ram  = addr >= 16'h1000 && addr < 16'h2800;
 	wire sel_ppi  = addr[15:2] == 14'h0A00;          // $2800-$2803
+	wire sel_cart = addr[15:12] == 4'h4;             // $4000-$4FFF
 	wire sel_rom  = addr[15:14] == 2'b11;
 	wire sel_egs  = addr[15:11] == 5'b00110;         // $3000-$37FF
 
@@ -125,27 +142,22 @@ module dx7_main (
 	assign ops_we = wr & (addr == 16'h2804 || addr == 16'h2805);
 	assign snd_a  = addr[7:0];
 	assign snd_d  = dout;
+	assign cart_a  = addr[11:0];
+	assign cart_we = wr & sel_cart;
+	assign cart_d  = dout;
 
 	// ------------------------------------------------- ROM and RAM
 	(* ramstyle = "M10K" *) logic [7:0] rom [16384];
 	(* ramstyle = "M10K" *) logic [7:0] ram [8192];
 	logic [7:0] rom_q, ram_q;
 	wire  [12:0] ram_a = addr[12:0] - 13'h1000;      // $1000 -> 0
-	wire  [12:0] ram_port_a = bank_we ? {1'b0, bank_a} : ram_a;
+	assign ram_we      = ld_we | (wr & sel_ram);
+	assign ram_wa      = ld_we ? ld_a : ram_a;
+	assign ram_wd      = ld_we ? ld_d : dout;
+	assign ram_changed = ld_we | ram_wd != ram_q;    // the old byte is there
 
-	// Seed battery-backed Function RAM once at power-up.
-	// Keep each loop below Quartus's 5000 limit.
-	initial begin
-		for (int i = 0; i < 4096; i++) ram[i] = 8'h00;
-		for (int i = 4096; i < 8192; i++) begin
-			case (i)
-				'h1328: ram[i] = 8'd2;  // bend range in semitones
-				'h132E, 'h1330, 'h1334: ram[i] = 8'd1;  // wheel, foot, pressure: pitch only
-				'h1336, 'h1338, 'h133C: ram[i] = 8'd50; // controller range (0..99)
-				default: ram[i] = 8'd0;
-			endcase
-		end
-	end
+	// Function settings at power-up. dx7_nvram.sv starts with the same.
+	initial $readmemh("rtl/mem/ram_seed.hex", ram);
 
 	always_ff @(posedge clk) begin
 		if (rom_we && !rom_sel)
@@ -154,9 +166,8 @@ module dx7_main (
 	end
 
 	always @(posedge clk) begin           // not always_ff: initial clears it
-		if (bank_we || (wr && sel_ram))
-			ram[ram_port_a] <= bank_we ? bank_d : dout;
-		ram_q <= ram[ram_port_a];
+		if (ram_we) ram[ram_wa] <= ram_wd;
+		ram_q <= ram[ram_wa];
 	end
 
 	// the editor's port: RAM, or the on-chip RAM copy (written on the same
@@ -187,10 +198,11 @@ module dx7_main (
 	wire  lcd_e  = pb_oe ? pb_out[2] : 1'b0;
 	wire  lcd_drive = lcd_e & lcd_rw;
 	wire [7:0] pa_pins = pa_oe ? pa_out : (lcd_drive ? lcd_db : 8'hFF);
-	// PC7 = LCD busy flag (DB7 while reading the status), PC2-PC6 =
-	// cartridge sense etc. (no cartridge: high), PC0/PC1 = pedals
+	// PC7 = LCD busy flag (DB7 while reading the status), PC6 = cartridge
+	// protected, PC5 = no cartridge, PC0/PC1 = pedals
 	// The firmware reads active-high pedal status on PC0/PC1.
-	wire [7:0] pc_pins = {lcd_drive & ~lcd_rs & lcd_db[7], 5'b11111, ~pedal_n};
+	wire [7:0] pc_pins = {lcd_drive & ~lcd_rs & lcd_db[7], 
+	                      cart_prot | ~cart_in, ~cart_in, 3'b111, ~pedal_n};
 
 	ppi8255 u_ppi (
 		.clk(clk), .reset(reset), .a(addr[1:0]), .we(wr & sel_ppi),
@@ -233,6 +245,7 @@ module dx7_main (
 		if (sel_rom)       din = rom_q;
 		else if (sel_ram)  din = ram_q;
 		else if (sel_ppi)  din = ppi_q;
+		else if (sel_cart) din = cart_in ? cart_q : 8'hFF;
 		else               din = 8'hFF;
 	end
 

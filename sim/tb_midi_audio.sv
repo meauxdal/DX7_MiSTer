@@ -20,7 +20,7 @@ module tb_system;
 	logic signed [21:0] boost_sample;
 
 	emu dut (
-		.CLK_50M(clk), .RESET(reset), .UART_RXD(midi_rx), .USER_IN(7'h7F),
+		.CLK_50M(clk), .RESET(reset), .UART_RXD(midi_rx), .USER_IN(7'h7F), .OSD_STATUS(1'b0),
 		.AUDIO_L(audio_l), .AUDIO_R(audio_r)
 	);
 
@@ -368,6 +368,93 @@ module tb_system;
 		$display("PASS: Play keyboard, octave, release, mode switch and voice selection");
 	endtask
 
+	task automatic tap(input logic [8:0] key);
+		play_key({1'b1, key});
+		#60ms;
+		play_key({1'b0, key});
+		#100ms;
+	endtask
+
+	// Battery memory and cartridge through DX7.sv: both files are there
+	// from the start, with a remembered startup bank that must win over
+	// the voices in the battery memory.
+	task automatic check_memory();
+		logic [7:0] rom3 [4104];
+		int fd, n;
+		for (int i = 0; i < 8192; i++)
+			if (dut.board.ram[i] !== dut.nvram.mem[i])
+				$fatal(1, "RAM and its copy start differently at %0d", i);
+		fd = $fopen("rom/DX7-ROM3A.syx", "rb");
+		n = $fread(rom3, fd);
+		$fclose(fd);
+		if (n != 4104) $fatal(1, "ROM3A: %0d bytes", n);
+		for (int i = 0; i < 8192; i++) dut.hps_io.files.data[0][i] = 8'h00;
+		for (int i = 0; i < 4096; i++) dut.hps_io.files.data[0][i] = 8'h41;
+		dut.hps_io.files.data[0]['h109D] = 8'd4;         // voice 5
+		dut.hps_io.files.data[0]['h1328] = 8'd7;         // bend range
+		dut.hps_io.files.data[0]['h1573] = 8'd3;         // MIDI channel 4
+		for (int i = 0; i < 9; i++)
+			dut.hps_io.files.data[0][6144 + i] =
+				8'(72'h44_58_37_4E_56_52_41_4D_01 >> (8 * (8 - i)));
+		for (int i = 0; i < 4104; i++) dut.hps_io.files.data[1][i] = rom3[i];
+		status[12] = 1;
+		reset = 0;
+		fork
+			begin
+				dut.hps_io.files.mount(0, 8192);
+				dut.hps_io.files.mount(1, 4104);
+			end
+		join_none
+		repeat (60) @(negedge clk);
+		if (!dut.nv_busy || !dut.reset) $fatal(1, "CPU not held in reset");
+		send_bank(4104);
+		load_rom(0);
+		load_rom(1);
+		#1ms;
+		wait (!dut.nv_busy && !dut.bank_busy);
+		#10us;
+		if (dut.reset || !dut.cart_in) $fatal(1, "Not running, or no cartridge");
+		for (int i = 0; i < 4096; i++)
+			if (dut.board.ram[i] !== bank[6 + i] ||
+			    dut.nvram.mem[i] !== bank[6 + i])
+				$fatal(1, "Startup bank lost at %0d", i);
+		#1900ms;
+		if (dut.board.ram['h109D] != 4 || dut.board.ram['h1328] != 7 ||
+		    dut.board.ram['h1573] != 3 || dut.board.ram['h1091] != bank[6+4*128+118])
+			$fatal(1, "Battery memory not used: voice %0d, bend %0d, channel %0d",
+				dut.board.ram['h109D], dut.board.ram['h1328], dut.board.ram['h1573]);
+		tap(9'h083);                         // F7 = MEMORY SELECT CARTRIDGE
+		tap(9'h01E);                         // 2
+		if (dut.board.ram['h10AF] == 0 || dut.board.ram['h109D] != 1 ||
+		    dut.board.ram['h1091] != rom3[6 + 128 + 118])
+			$fatal(1, "Cartridge voice 2 did not load");
+		// Store it as cartridge voice 3: protected first, then not
+		if (!dut.cart_prot) $fatal(1, "Not protected");
+		status[19] = 1;
+		tap(9'h004);                         // F3, then NO: firmware's protection
+		tap(9'h04E);
+		tap(9'h083);
+		tap(9'h01E);
+		play_key(10'h205);                   // hold F1 = STORE
+		#60ms;
+		tap(9'h026);                         // 3
+		play_key(10'h005);
+		#300ms;
+		for (int i = 0; i < 128; i++)
+			if (dut.cart.mem[256 + i] !== rom3[6 + 128 + i])
+				$fatal(1, "Cartridge voice 3 not stored at %0d", i);
+		#1100ms;
+		for (int i = 0; i < 128; i++)
+			if (dut.hps_io.files.data[1][6 + 256 + i] !== rom3[6 + 128 + i])
+				$fatal(1, "Cartridge file not saved at %0d", i);
+		if (dut.hps_io.files.data[0]['h109D] != 4 && dut.hps_io.files.writes[0] == 0)
+			$fatal(1, "Battery memory file not saved");
+		for (int i = 0; i < 4096; i++)
+			if (dut.hps_io.files.data[0][i] !== bank[6 + i])
+				$fatal(1, "Battery memory file: voice byte %0d", i);
+		$display("PASS: battery memory, startup bank and cartridge through DX7.sv");
+	endtask
+
 	initial begin
 		int fd, n;
 		if ($test$plusargs("volume_boost")) begin
@@ -388,6 +475,10 @@ module tb_system;
 		if (n != 4104) $fatal(1, "ROM1A: expected 4104 bytes, got %0d", n);
 
 		@(negedge clk);
+		if ($test$plusargs("memory")) begin
+			check_memory();
+			$finish;
+		end
 		if ($test$plusargs("startup_bank")) status[0] = 1;
 	reset = 0;
 		load_rom(0);
@@ -605,6 +696,7 @@ module tb_system;
 
 	initial begin
 		if ($test$plusargs("wheel")) #1s;
+		if ($test$plusargs("memory")) #3s;
 		#4s;
 		$fatal(1, "MIDI audio test timed out");
 	end

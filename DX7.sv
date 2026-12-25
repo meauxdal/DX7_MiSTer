@@ -49,11 +49,18 @@ assign BUTTONS = 0;
 // Files: games/DX7/boot0.rom = main CPU firmware (16 KB), boot1.rom =
 // sub-CPU mask ROM (2 KB); Main_MiSTer sends each at core load with
 // ioctl_index = N << 6. F1 plays a voice file into MIDI in (.syx as is,
-// .rom/.bin = raw 4096-byte cartridge dump wrapped as a bulk dump).
+// .rom/.bin = raw 4096-byte cartridge dump wrapped as a bulk dump). SC0
+// must come before FC2: MiSTer sends the remembered files in this order,
+// and a startup bank has to replace the voices of the battery memory.
 `include "build_id.v"
 localparam CONF_STR = {
 	"DX7;UART31250,MIDI31250;",
 	"O[17],Interface,Panel and Editor,Play;",
+	"-;",
+	"SC0,NVR,Battery Memory;",
+	"SC1,SYXBINROM,Cartridge;",
+	"O[19],Cartridge Protect,On,Off;",
+	"O[20],Cartridge Bank,A,B;",
 	"-;",
 	"F1,SYXROMBIN,Send Voices to MIDI In;",
 	"O[12],Auto-load Startup Bank,Off,On;",
@@ -88,7 +95,20 @@ wire         ioctl_wr;
 wire  [26:0] ioctl_addr;
 wire   [7:0] ioctl_dout;
 
-hps_io #(.CONF_STR(CONF_STR)) hps_io
+wire   [1:0] img_mounted;
+wire         img_readonly;
+wire  [63:0] img_size;
+wire  [31:0] sd_lba [2];
+wire   [5:0] sd_blk_cnt [2];
+wire   [1:0] sd_rd, sd_wr, sd_ack;
+wire  [13:0] sd_buff_addr;
+wire   [7:0] sd_buff_dout;
+wire   [7:0] sd_buff_din [2];
+wire         sd_buff_wr;
+assign sd_blk_cnt[0] = 6'd0;
+assign sd_blk_cnt[1] = 6'd0;
+
+hps_io #(.CONF_STR(CONF_STR), .VDNUM(2)) hps_io
 (
 	.clk_sys(clk_sys),
 	.HPS_BUS(HPS_BUS),
@@ -101,6 +121,19 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 	.status_menumask(16'd0),
 	.ps2_key(ps2_key),
 	.joystick_0(joystick_0),
+
+	.img_mounted(img_mounted),
+	.img_readonly(img_readonly),
+	.img_size(img_size),
+	.sd_lba(sd_lba),
+	.sd_blk_cnt(sd_blk_cnt),
+	.sd_rd(sd_rd),
+	.sd_wr(sd_wr),
+	.sd_ack(sd_ack),
+	.sd_buff_addr(sd_buff_addr),
+	.sd_buff_dout(sd_buff_dout),
+	.sd_buff_din(sd_buff_din),
+	.sd_buff_wr(sd_buff_wr),
 
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
@@ -191,6 +224,43 @@ always @(posedge clk_sys) begin
 	end
 end
 
+// ----- battery memory and cartridge, both files mounted from the OSD
+wire        nv_busy, nv_we, ram_we, ram_changed;
+wire [12:0] nv_a, ram_wa;
+wire  [7:0] nv_d, ram_wd;
+dx7_nvram nvram
+(
+	.clk(clk_sys),
+	.img_mounted(img_mounted[0]), .img_readonly(img_readonly),
+	.img_size(img_size),
+	.sd_lba(sd_lba[0]), .sd_rd(sd_rd[0]), .sd_wr(sd_wr[0]),
+	.sd_ack(sd_ack[0]), .sd_buff_addr(sd_buff_addr[8:0]),
+	.sd_buff_dout(sd_buff_dout), .sd_buff_din(sd_buff_din[0]),
+	.sd_buff_wr(sd_buff_wr),
+	.flush(OSD_STATUS), .busy(nv_busy),
+	.ram_we(ram_we), .ram_changed(ram_changed), .ram_a(ram_wa),
+	.ram_d(ram_wd),
+	.ld_we(nv_we), .ld_a(nv_a), .ld_d(nv_d)
+);
+
+wire        cart_in, cart_prot, cart_we;
+wire [11:0] cart_a, ed_cart_a;
+wire  [7:0] cart_d, cart_q, ed_cart_q;
+dx7_cart cart
+(
+	.clk(clk_sys),
+	.img_mounted(img_mounted[1]), .img_readonly(img_readonly),
+	.img_size(img_size),
+	.sd_lba(sd_lba[1]), .sd_rd(sd_rd[1]), .sd_wr(sd_wr[1]),
+	.sd_ack(sd_ack[1]), .sd_buff_addr(sd_buff_addr[8:0]),
+	.sd_buff_dout(sd_buff_dout), .sd_buff_din(sd_buff_din[1]),
+	.sd_buff_wr(sd_buff_wr),
+	.flush(OSD_STATUS), .protect(~status[19]), .bank_b(status[20]),
+	.inserted(cart_in), .protected_o(cart_prot),
+	.a(cart_a), .we(cart_we), .d(cart_d), .q(cart_q),
+	.ed_a(ed_cart_a), .ed_q(ed_cart_q)
+);
+
 wire bank_busy, bank_we;
 wire [11:0] bank_addr;
 wire [7:0] bank_data;
@@ -199,7 +269,7 @@ wire [7:0] bank_data;
 // as selection. Reset the synth while committing the bank.
 dx7_boot_bank startup_bank
 (
-	.clk(clk_sys), .enabled(status[12]),
+	.clk(clk_sys), .enabled(status[12]), .hold(nv_busy),
 	.dl(ioctl_download && ioctl_index == 16'd2),
 	.wr(ioctl_wr), .addr(ioctl_addr), .data(ioctl_dout),
 	.busy(bank_busy), .ram_we(bank_we), .ram_addr(bank_addr), .ram_data(bank_data)
@@ -207,7 +277,7 @@ dx7_boot_bank startup_bank
 
 // Held 31 clk past every source, so both CPUs read their reset vectors
 // from a finished ROM (hd6805.sv wants 4+ clk after the load).
-wire reset_src = RESET | status[0] | buttons[1] | boot_dl | ~rom_ok | bank_busy;
+wire reset_src = RESET | status[0] | buttons[1] | boot_dl | ~rom_ok | bank_busy | nv_busy;
 reg  [4:0] reset_cnt = 5'd31;
 always @(posedge clk_sys)
 	if (reset_src) reset_cnt <= 5'd31;
@@ -299,7 +369,12 @@ dx7_main board
 
 	.rom_we(boot_wr), .rom_sel(ioctl_index[6]),
 	.rom_a(ioctl_addr[13:0]), .rom_d(ioctl_dout),
-	.bank_we(bank_we), .bank_a(bank_addr), .bank_d(bank_data),
+	.ld_we(nv_we | bank_we), .ld_a(nv_we ? nv_a : {1'b0, bank_addr}),
+	.ld_d(nv_we ? nv_d : bank_data),
+	.ram_we(ram_we), .ram_changed(ram_changed), .ram_wa(ram_wa),
+	.ram_wd(ram_wd),
+	.cart_in(cart_in), .cart_prot(cart_prot), .cart_a(cart_a),
+	.cart_we(cart_we), .cart_d(cart_d), .cart_q(cart_q),
 
 	.kbd_brk(key_brk), .kbd_mk(key_mk), .sw(sw), .adc(adc),
 	.pedal_n(2'b11),
@@ -417,6 +492,7 @@ dx7_editor editor
 (
 	.clk(clk_sys), .reset(|ed_reset_cnt), .ce(ce_ed),
 	.dx_a(ed_a), .dx_q(ed_q),
+	.cart_in(cart_in), .cart_a(ed_cart_a), .cart_q(ed_cart_q),
 	.vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
 	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed),
 	.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),

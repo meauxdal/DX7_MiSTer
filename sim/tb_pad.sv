@@ -38,6 +38,7 @@ module tb_pad;
 	dx7_pad #(.MS(MS)) pad (.clk(clk), .reset(reset), .joy(joy),
 		.valid(valid), .code(code), .take(take));
 	dx7_editor ed (.clk(clk), .reset(reset), .ce(ce), .dx_a(a), .dx_q(q),
+		.cart_in(1'b0), .cart_a(), .cart_q(8'h00),
 		.vblank(vblank), .rom_ok(1'b1), .led_l(8'hFF), .led_r(8'hFF),
 		.key(key), .key_en(key_en), .sw_inj(sw),
 		.pad_valid(valid), .pad_code(code), .pad_take(take),

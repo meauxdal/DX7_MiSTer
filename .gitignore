@@ -48,6 +48,7 @@ __pycache__
 /refs
 serv_req_info.txt
 /rom
+*.nvr
 docs/REWRITE_PLAN.md
 
 # local working notes, not published

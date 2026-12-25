@@ -15,18 +15,19 @@ You need a DX7 RBF, your own MAME `dx7.zip` and a standard Yamaha DX7 32-voice S
    | Windows | `python tools/make_boot_roms.py dx7.zip` |
    | Linux or macOS | `python3 tools/make_boot_roms.py dx7.zip` |
 
-2. Copy the RBF to `/_Devices/` on the MiSTer SD card. Create `/games/DX7/` and copy **both** generated ROMs and your `.syx` bank there.
+2. Copy the RBF to `/_Devices/` on the MiSTer SD card. Create `/games/DX7/` and copy the generated files and your `.syx` bank there.
 
    ```text
    /_Devices/DX7_YYYYMMDD.rbf
    /games/DX7/boot0.rom
    /games/DX7/boot1.rom
+   /games/DX7/DX7.nvr
    /games/DX7/ROM1A.syx
    ```
 
    Keep the two ROM filenames exactly as shown. The RBF date and bank name are examples.
 
-The script checks the contents of each ZIP entry by MD5, so renamed dumps work. It writes both files to the current directory unless you supply an output folder after `dx7.zip`. If it reports a missing dump or an MD5 mismatch, check your set against these values.
+The script checks the contents of each ZIP entry by MD5, so renamed dumps work. It writes the files to the current directory unless you supply an output folder after `dx7.zip`. If it reports a missing dump or an MD5 mismatch, check your set against these values.
 
 | Output | Firmware | Bytes | MD5 |
 | --- | --- | ---: | --- |
@@ -41,6 +42,28 @@ The script checks the contents of each ZIP entry by MD5, so renamed dumps work. 
 4. Close the OSD. Press **Right** to select a voice, then hold `Q` for middle C. Try `Q`, `E` and `T` together for a C major chord. No MIDI equipment is needed.
 
 Auto-load defaults to **Off**. MiSTer remembers the selected path even when auto-load is off. Turning it on takes effect at the next launch. To load immediately, select the file again with auto-load on. Use a complete 4,104-byte DX7 bank with a valid checksum. A missing file, a single voice or an invalid bank will leave the bank unloaded. Startup loading bypasses memory protection and SysEx receive settings.
+
+## Keep your voices
+
+A DX7 keeps its memory in battery-backed RAM. Here a file does that job. In the OSD, choose **Battery Memory** and pick `DX7.nvr` once. MiSTer remembers it.
+
+From then on the core saves by itself: the 32 internal voices and the Function settings one second after a change, and the current voice, including unsaved edits, within ten seconds. Opening the OSD saves at once, so do that if you want to switch off right after a change. Memory protection is on again after every start, as on a DX7.
+
+Picking an empty file saves the current memory into it. Picking a used one replaces the current memory and restarts the synth. Any file of 8,192 zero bytes with the extension `.nvr` works, so you can keep several.
+
+If **Auto-load Startup Bank** is on, the bank replaces the saved voices at every launch. Turn it off to keep voices you store yourself.
+
+## Cartridges
+
+Choose **Cartridge** in the OSD and pick a 32-voice `.syx` bank, a raw 4,096-byte `.bin` or `.rom` dump, or an 8,192-byte dump of a two-bank ROM cartridge. MiSTer remembers it. Clear the slot to take the cartridge out.
+
+- **Play it:** in Panel press `F7` and then a voice button. In Editor press `F3` in the Directory to see the cartridge's voices and `Enter` to load one.
+- **Cartridge Bank** is the A/B switch of a two-bank cartridge. It does nothing on the others.
+- **Cartridge Protect** is the protect switch of a RAM cartridge, **On** by default. Turn it **Off** to let the DX7 write to the file. The firmware has its own protection too: in Panel press `F3`, then `-`.
+- **Store a voice:** with both protections off, press `F7`, then hold `F1` and press a voice button.
+- **All 32 voices:** press `F8` for Function, then `U` to save the internal voices to the cartridge or `I` to load them from it, and answer the questions with `=`. Loading needs **Memory Protect Internal** off (`F2`, then `-`). `E` formats a cartridge.
+
+What the DX7 writes goes into the file a second later. A `.syx` file stays a valid bulk dump. **Work on a copy** if you want to keep the original.
 
 ## Play mode
 
@@ -81,7 +104,7 @@ Press `F6` for internal memory, then press a voice button. For example, `F6` the
 
 ### Editor keys
 
-The **Directory** lists the internal voices. Move the yellow cursor with the arrow keys and press `Enter` to load that voice. Loading a voice replaces any unsaved edits. Moving the cursor does not. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento.
+The **Directory** lists the internal or the cartridge voices. Move the yellow cursor with the arrow keys and press `Enter` to load that voice. Loading a voice replaces any unsaved edits. Moving the cursor does not. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento.
 
 | Keys | Action |
 | --- | --- |
@@ -90,6 +113,7 @@ The **Directory** lists the internal voices. Move the yellow cursor with the arr
 | `F3` in Edit | Switch the operator blocks between envelopes (EG) and keyboard scaling: left/right curve and depth, break point (BP) |
 | `F4` in Edit | Switch the operator blocks between numbers and graphs |
 | `T` / `Y` with envelope graphs | Halve / double the time shown, from 0.5 to 16 seconds |
+| `F3` in Directory | Switch between internal and cartridge voices |
 | `Tab` | Open Function or return to the previous page |
 | `F7` / `F8` / `F9` in Function | Open Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
 | Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |
@@ -111,7 +135,7 @@ A joypad drives the Editor in either key layout, but not in Play. Assign the but
 | D-pad | Move the cursor. Hold to repeat |
 | `A` | Load the voice in Directory. Increase by 1 in Edit and Function. Hold to repeat |
 | `B` | Decrease by 1. Hold to repeat |
-| `X` | Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Foot / Channel Aftertouch / Breath / general in Function |
+| `X` | Internal / cartridge voices in Directory. Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Foot / Channel Aftertouch / Breath / general in Function |
 | `Y` in Edit | Switch between LFO and Pitch EG |
 | `L` / `R` | Decrease / increase by 10 |
 | `Select` | Open Function or return to the previous page |

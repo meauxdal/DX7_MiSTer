@@ -6,6 +6,7 @@
 module dx7_boot_bank (
 	input  logic        clk,
 	input  logic        enabled,
+	input  logic        hold,       // wait with the copy (RAM being loaded)
 	input  logic        dl,
 	input  logic        wr,
 	input  logic [26:0] addr,
@@ -69,7 +70,7 @@ module dx7_boot_bank (
 					end
 				endcase
 			end
-			PREFETCH: state <= COPY;
+			PREFETCH: if (!hold) state <= COPY;
 			COPY: begin
 				copy_addr <= copy_addr + 12'd1;
 				if (&copy_addr) state <= IDLE;

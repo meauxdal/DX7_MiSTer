@@ -7,6 +7,8 @@ set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/ppi8255.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/hd44780.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_main.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_boot_bank.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_nvram.sv
+set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_cart.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_video.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_play_display.sv
 set_global_assignment -name SYSTEMVERILOG_FILE rtl/board/dx7_play_keys.sv

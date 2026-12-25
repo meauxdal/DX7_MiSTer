@@ -6,7 +6,7 @@
 changes against Yamaha v1.8.
 
 Usage: python sim/check_editor_directory.py [directory|reload|help|cartridge|
-                                             operators|steps ...]
+                                             slot|operators|steps ...]
 The sections are independent, so they can run side by side; default all.
 """
 
@@ -131,6 +131,13 @@ def check_help():
 def check_cartridge():
     t = Bench()
     t.b.ram[0x10AF] = 1                         # a cartridge voice plays
+    t.wait("empty slot", lambda: "Empty Slot" in t.ed.text()
+           and "BRASS" not in "".join(t.ed.text().splitlines()[3:19]))
+    t.key("DOWN")
+    t.key("ENTER")
+    assert not t.ed.taps, "nothing to load"
+    t.key("F3")
+    t.wait("internal voices", lambda: "BRASS" in t.ed.text().splitlines()[3])
     t.wait("no current voice", lambda: all(
         t.number_attr(v) != CURRENT for v in range(32)))
     t.key("DOWN")
@@ -139,6 +146,36 @@ def check_cartridge():
     t.key("KPENTER")
     t.wait("load 2", lambda: t.loaded(1) and t.number_attr(1) == CURRENT)
     print("PASS: internal voice loaded after a cartridge voice")
+
+
+def check_slot():
+    t = Bench()
+    voices = (Path(__file__).resolve().parents[1] / "rom" /
+              "DX7-ROM3A.syx").read_bytes()[6:4102]
+    t.b.insert(voices)
+    t.panel(2)
+    t.wait("voice 3", lambda: t.loaded(2) and t.number_attr(2) == CURRENT)
+    t.key("PADX")                               # as F3
+    t.wait("cartridge", lambda: "Cartridge" in t.ed.text().splitlines()[2])
+    name = [voices[v * 128 + 118:][:10].decode("ascii") for v in range(32)]
+    rows = t.ed.text().splitlines()
+    for v in range(32):
+        assert name[v].rstrip() in rows[3 + v % 16][v // 16 * 13:], v
+    assert t.number_attr(2) != CURRENT and not t.ed.taps
+    t.key("DOWN")
+    t.cursor(0)
+    t.key("DOWN")
+    t.cursor(1)
+    t.key("ENTER")
+    t.wait("cartridge voice 2", lambda: t.ram(0x20AF) == 1
+           and t.ram(0x209D) == 1 and t.number_attr(1) == CURRENT)
+    assert bytes(t.b.ram[0x1091:0x109B]).decode("ascii") == name[1]
+    t.panel(37)                                 # the panel goes back
+    t.panel(8)
+    t.wait("internal again", lambda: t.loaded(8)
+           and t.number_attr(8) == CURRENT
+           and "Internal" in t.ed.text().splitlines()[2])
+    print("PASS: cartridge Directory, loading from it, following the panel")
 
 
 def check_operators():
@@ -188,6 +225,7 @@ def check_steps():
 
 CHECKS = {"directory": check_directory, "reload": check_reload,
           "help": check_help, "cartridge": check_cartridge,
+          "slot": check_slot,
           "operators": check_operators, "steps": check_steps}
 
 if __name__ == "__main__":

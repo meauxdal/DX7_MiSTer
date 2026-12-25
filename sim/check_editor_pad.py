@@ -15,7 +15,10 @@ def main():
     t = Bench()
     t.panel(0)
     t.wait("voice 1", lambda: t.loaded(0))
-    t.key("PADX")                               # nothing here
+    t.key("PADX")                               # cartridge and back
+    t.wait("cartridge", lambda: "Empty Slot" in t.ed.text())
+    t.key("PADX")
+    t.wait("internal", lambda: "Internal" in t.ed.text())
     t.key("DOWN")
     t.cursor(1)
     assert t.page("Directory") and not t.ed.taps

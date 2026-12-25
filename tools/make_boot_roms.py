@@ -10,7 +10,9 @@ works as long as it holds the right dumps:
   boot0.rom  firmware v1.8 (ig11469.ic14), 16 KB
   boot1.rom  sub-CPU mask ROM (hd6805s1p-a33.ic13), 2 KB
 
-Copy both files to games/DX7/ on the MiSTer's SD card.
+It also makes DX7.nvr, an empty file for the battery-backed memory, unless
+there is one already. Copy the files to games/DX7/ on the MiSTer's SD card,
+but leave a DX7.nvr that is in use there alone.
 
 Usage: python3 make_boot_roms.py dx7.zip [output folder]
 """
@@ -53,7 +55,17 @@ def main():
         with open(path, "wb") as f:
             f.write(data)
         print(f"{path}  <- {member}  ({desc})")
-    print("Copy both to games/DX7/ on the MiSTer's SD card.")
+    # The core fills this in (rtl/board/dx7_nvram.sv). Never replace one: it
+    # may hold somebody's voices.
+    path = os.path.join(out, "DX7.nvr")
+    try:
+        with open(path, "xb") as f:
+            f.write(bytes(8192))
+        print(f"{path}  (empty battery memory)")
+    except FileExistsError:
+        print(f"{path}  is there already, left alone")
+    print("Copy them to games/DX7/ on the MiSTer's SD card. Keep a DX7.nvr "
+          "that is in use there.")
 
 
 if __name__ == "__main__":

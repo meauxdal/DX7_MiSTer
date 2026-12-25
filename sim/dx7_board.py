@@ -306,6 +306,7 @@ class Board:
         self.ppi_ctrl = 0x9B
         self.pa = self.pb = 0
         self.pc_in = 0x7C             # LCD not busy, no cartridge, pedals up
+        self.cart = None              # 4096 bytes: see insert()
         self.leds = [0, 0]
         self.egs = {}
         self.egs_log = []
@@ -332,6 +333,14 @@ class Board:
         # Sub-CPU: 4 MHz crystal, 1 us cycles. Run it up to the end of this E
         # cycle (E = 9.4265 MHz / 8, so 8 / 9.4265 us per E cycle).
         self.sub.run_to(self.cpu.cycles * 8000000 // 9426500)
+
+    def insert(self, data, protect=True):
+        """Put a cartridge in the slot, or take it out (None)."""
+        self.cart = None if data is None else bytearray(data)
+        self.pc_in |= 0x60
+        if data is not None:
+            assert len(data) == 4096
+            self.pc_in &= ~(0x20 if protect else 0x60)
 
     # PPI --------------------------------------------------------------
     def ppi_write(self, a, v):
@@ -372,13 +381,16 @@ class Board:
         if 0x2800 <= a < 0x2804:
             return self.ppi_read(a - 0x2800)
         if 0x4000 <= a < 0x5000:
-            return 0xFF                     # no cartridge
+            return self.cart[a - 0x4000] if self.cart else 0xFF
         return 0xFF
 
     def write(self, a, v):
         cyc = self.cpu.cycles
         if 0x1000 <= a < 0x2800:
             self.ram[a - 0x1000] = v
+        elif 0x4000 <= a < 0x5000:
+            if self.cart and not self.pc_in & 0x40:
+                self.cart[a - 0x4000] = v
         elif 0x2800 <= a < 0x2804:
             self.ppi_write(a - 0x2800, v)
         elif a in (0x2804, 0x2805):
