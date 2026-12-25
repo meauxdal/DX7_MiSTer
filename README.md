@@ -67,7 +67,7 @@ What the DX7 writes goes into the file a second later. A `.syx` file stays a val
 
 ## Play mode
 
-**Interface → Play** turns the PC keyboard into a two-octave musical keyboard. The screen lists all 32 internal voices and highlights the current sound. Each `#` marks an active note gate. MIDI remains active, so you can also browse sounds with the arrow keys while playing a MIDI keyboard.
+**Interface → Play** turns the PC keyboard into a two-octave musical keyboard. `F11` switches between Play and Panel and Editor without opening the OSD. The screen lists all 32 internal voices and highlights the current sound. Each `#` marks an active note gate. MIDI remains active, so you can also browse sounds with the arrow keys while playing a MIDI keyboard.
 
 | Keys | Action |
 | --- | --- |
@@ -82,7 +82,7 @@ Below the voices, **PB** shows pitch bend (064 at center), **MW** mod wheel (CC1
 
 ## Panel and Editor
 
-Choose **Interface → Panel and Editor** (the default) in the OSD. Press `F10` to switch between the two key layouts. Check the **Panel** or **Editor** label at the top of the screen before using the function keys. In both layouts the PC keyboard controls the synth and you can play notes over MIDI.
+Choose **Interface → Panel and Editor** (the default) in the OSD, or press `F11` to switch between it and Play. Press `F10` to switch between the two key layouts. Check the **Panel** or **Editor** label at the top of the screen before using the function keys. In both layouts the PC keyboard controls the synth and you can play notes over MIDI.
 
 ### Panel keys
 

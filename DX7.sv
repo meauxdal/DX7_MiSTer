@@ -85,6 +85,7 @@ wire         clk_sys;   // 50 MHz
 wire         forced_scandoubler;
 wire   [1:0] buttons;
 wire [127:0] status;
+reg          play_swap = 0;
 wire  [10:0] ps2_key;
 wire  [31:0] joystick_0;
 wire   [7:0] uart_mode;
@@ -118,6 +119,8 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2)) hps_io
 	.forced_scandoubler(forced_scandoubler),
 	.buttons(buttons),
 	.status(status),
+	.status_in({status[127:18], ~status[17], status[16:0]}),
+	.status_set(play_swap),
 	.status_menumask(16'd0),
 	.ps2_key(ps2_key),
 	.joystick_0(joystick_0),
@@ -322,11 +325,14 @@ dx7_play_keys play_keys (
 );
 wire  [7:0] slider;
 
-// F10 hands the PC keyboard to the on-screen editor and back.
+// F10 hands the PC keyboard to the on-screen editor and back. F11 swaps
+// Play with Panel and Editor by changing the OSD's Interface option, so
+// the OSD always shows the one in use.
 reg kbd_ed = 0;
 reg ps2_t;
 always @(posedge clk_sys) begin
 	ps2_t <= ps2_key[10];
+	play_swap <= ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h278;
 	if (!play && ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h209)
 		kbd_ed <= ~kbd_ed;
 end

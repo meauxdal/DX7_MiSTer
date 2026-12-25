@@ -18,6 +18,8 @@ module hps_io #(parameter CONF_STR = "", parameter WIDE = 0,
 	output             forced_scandoubler,
 	output       [1:0] buttons,
 	output     [127:0] status,
+	input      [127:0] status_in,
+	input              status_set,
 	input       [15:0] status_menumask,
 	output      [10:0] ps2_key,
 	output      [31:0] joystick_0,
@@ -52,5 +54,12 @@ module hps_io #(parameter CONF_STR = "", parameter WIDE = 0,
 	assign ioctl_addr     = tb_system.ioctl_addr;
 	assign ioctl_dout     = tb_system.ioctl_dout;
 	assign uart_mode      = 8'd3;
+	// MiSTer takes over the options a core sets, except the reset bit
+	reg status_set_q = 0;
+	always @(posedge clk_sys) begin
+		status_set_q <= status_set;
+		if (status_set && !status_set_q)
+			tb_system.status = {status_in[127:1], 1'b0};
+	end
 	hps_files files (.clk(clk_sys), .*);
 endmodule

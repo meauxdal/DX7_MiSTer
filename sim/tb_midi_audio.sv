@@ -365,7 +365,16 @@ module tb_system;
 		send_note(8'h80, 69, 64);
 		#20ms;
 		check_silence("MIDI release in Play");
-		$display("PASS: Play keyboard, octave, release, mode switch and voice selection");
+		// F11 changes the Interface option and nothing else
+		play_key(10'h278);
+		play_key(10'h078);
+		if (dut.play || status != 128'h10000)
+			$fatal(1, "F11 did not leave Play, status %h", status);
+		play_key(10'h278);
+		play_key(10'h078);
+		if (!dut.play || status != 128'h30000)
+			$fatal(1, "F11 did not return to Play, status %h", status);
+		$display("PASS: Play keyboard, octave, release, F11, mode switch and voice selection");
 	endtask
 
 	task automatic tap(input logic [8:0] key);
