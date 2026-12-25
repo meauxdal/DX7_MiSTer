@@ -20,7 +20,8 @@
 //                write: border colour (low 4 bits)
 //   $5001/$5002  read: the left / right LED digit segments (active low,
 //                bit 0 = a ... bit 6 = g, bit 7 = dp)
-//   $5003        read: last PC key (PS/2 set 2 code)
+//   $5003        read: last PC key (PS/2 set 2 code) or joypad code
+//                (dx7_pad.sv)
 //   $5004        read: bit 0 extended (E0) code, bit 1 pressed (0 =
 //                released), bit 7 a key event is waiting
 //                write: anything clears bit 7
@@ -53,6 +54,11 @@ module dx7_editor #(
 	input  logic [10:0] key,
 	input  logic        key_en,
 	output logic [47:0] sw_inj,
+
+	// joypad key presses, waiting until taken; independent of key_en
+	input  logic        pad_valid,
+	input  logic [8:0]  pad_code,
+	output logic        pad_take,
 
 	// screen read port for the video (cell index, data the clk after)
 	input  logic [10:0] scr_a,
@@ -137,15 +143,22 @@ module dx7_editor #(
 	// key event latch: the program polls it often enough for typing
 	logic       key_t, kev_v;
 	logic [9:0] kev;
+	wire        key_new = key_t != key[10] && key_en;
+	wire        key_ack = wr && sel_io && addr[3:0] == 4'd4;
+	assign pad_take = pad_valid && !kev_v && !key_new && !key_ack && !reset;
 	always_ff @(posedge clk) begin
 		key_t <= key[10];
 		if (reset)
 			kev_v <= 1'b0;
-		else if (key_t != key[10] && key_en) begin
+		else if (key_new) begin
 			kev   <= key[9:0];
 			kev_v <= 1'b1;
-		end else if (wr && sel_io && addr[3:0] == 4'd4)
+		end else if (key_ack)
 			kev_v <= 1'b0;
+		else if (pad_take) begin
+			kev   <= {1'b1, pad_code};
+			kev_v <= 1'b1;
+		end
 	end
 
 	always_ff @(posedge clk)

@@ -28,6 +28,7 @@ for s in directory reload help cartridge operators steps; do start directory $s;
 for s in settings trips controllers; do start function $s; done
 for s in edit breakpoint panel values; do start scaling $s; done
 start pitch_eg
+start pad
 
 fail=0
 for p in $pids; do

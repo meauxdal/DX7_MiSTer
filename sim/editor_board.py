@@ -16,7 +16,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex]
 Keys: F1 F2 F3 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
-ENTER KPENTER 1-6 (operator on/off),
+ENTER KPENTER 1-6 (operator on/off), PADA PADX (joypad A and X),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
 
@@ -39,7 +39,9 @@ KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F7": (0x83, 0), "F8"
         "MINUS": (0x4E, 0), "EQ": (0x55, 0),
         "ENTER": (0x5A, 0), "KPENTER": (0x5A, 1),
         "1": (0x16, 0), "2": (0x1E, 0), "3": (0x26, 0), "4": (0x25, 0),
-        "5": (0x2E, 0), "6": (0x36, 0)}
+        "5": (0x2E, 0), "6": (0x36, 0),
+        # joypad buttons with their own codes (dx7_pad.sv)
+        "PADA": (0x91, 0), "PADX": (0x92, 0)}
 
 
 class Editor:

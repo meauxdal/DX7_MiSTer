@@ -57,6 +57,7 @@ module tb_video;
 		.vblank(vblank), .rom_ok(rom_ok),
 		.led_l(led_l), .led_r(led_r),
 		.key(11'd0), .key_en(1'b1), .sw_inj(),
+		.pad_valid(1'b0), .pad_code(9'd0), .pad_take(),
 		.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border)
 	);
 

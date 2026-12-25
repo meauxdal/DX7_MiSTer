@@ -68,6 +68,8 @@ localparam CONF_STR = {
 	"O[16],Video,240p 15kHz,480p 31kHz;",
 	"-;",
 	"R[0],Reset;",
+	"J1,+1 / Load Voice,-1,Next View,LFO / Pitch EG,-10,+10,Function,Directory / Edit;",
+	"jn,A,B,X,Y,L,R,Select,Start;",
 	"v,0;",
 	"V,v",`BUILD_DATE
 };
@@ -77,6 +79,7 @@ wire         forced_scandoubler;
 wire   [1:0] buttons;
 wire [127:0] status;
 wire  [10:0] ps2_key;
+wire  [31:0] joystick_0;
 wire   [7:0] uart_mode;
 
 wire         ioctl_download;
@@ -97,6 +100,7 @@ hps_io #(.CONF_STR(CONF_STR)) hps_io
 	.status(status),
 	.status_menumask(16'd0),
 	.ps2_key(ps2_key),
+	.joystick_0(joystick_0),
 
 	.ioctl_download(ioctl_download),
 	.ioctl_index(ioctl_index),
@@ -398,12 +402,22 @@ wire [10:0] scr_a;
 wire  [3:0] border;
 wire        vblank;
 
+// The joypad always drives the editor, whoever has the PC keyboard
+wire       pad_valid, pad_take;
+wire [8:0] pad_code;
+dx7_pad pad
+(
+	.clk(clk_sys), .reset(|ed_reset_cnt), .joy(joystick_0[11:0]),
+	.valid(pad_valid), .code(pad_code), .take(pad_take)
+);
+
 dx7_editor editor
 (
 	.clk(clk_sys), .reset(|ed_reset_cnt), .ce(ce_ed),
 	.dx_a(ed_a), .dx_q(ed_q),
 	.vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
 	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed),
+	.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),
 	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border)
 );
 

@@ -40,6 +40,8 @@ STAT	equ	$5000			; R: b0 vblank, b1 firmware, b2 keys
 LEDL	equ	$5001			; LED segments, active low
 LEDR	equ	$5002
 KEYC	equ	$5003			; last PS/2 key code
+PAD_A	equ	$91			; joypad codes (dx7_pad.sv)
+PAD_X	equ	$92
 KEYF	equ	$5004			; b0 E0 code, b1 pressed, b7 new
 SWIO	equ	$5006			; W: b7 press / release, b5-0 switch
 
@@ -438,7 +440,10 @@ kp_dn:	bita	#1
 	beq	kp_plain
 	jmp	kp_ext
 kp_plain:
-	cmpb	#$05			; F1: other page
+	cmpb	#PAD_A
+	bcs	kp_f1
+	jmp	kp_pad
+kp_f1:	cmpb	#$05			; F1: other page
 	bne	kp_f2
 	ldaa	voicepg
 	eora	#1
@@ -500,9 +505,10 @@ kp_tab:	cmpb	#$0D			; Tab: open/close Function
 	bne	kp_fn
 	ldaa	UISEL
 	cmpa	#UI_FUNC
-	beq	kp_end
+	beq	kp_tabend
 kp_fn:	ldaa	#1
 	staa	want
+kp_tabend:
 	rts
 kp_back:
 	ldaa	voicepg
@@ -585,6 +591,30 @@ kp_10:	tst	insdn			; Ins held: ten steps
 kp_m10:	tba
 kp_val:	jmp	addval
 kp_mv:	jmp	move
+; joypad: A loads a voice in the Directory and is +1 elsewhere; X shows
+; the page's next view (Function: foot, aftertouch, breath, general)
+kp_pad:	cmpb	#PAD_X
+	bhi	pd_end
+	beq	kp_padx
+	ldaa	#1
+	tst	page
+	bne	kp_val
+	jmp	kp_enter
+pd_end:	rts
+kp_padx:
+	ldaa	page
+	cmpa	#PAGE_FUNC
+	beq	kp_padf
+	ldab	#$04			; as F3
+	jmp	kp_plain
+kp_padf:
+	ldab	funcview
+	ldx	#padviews
+	abx
+	ldaa	0,x
+	jmp	kp_view
+padviews:
+	fcb	1,3,0,2
 
 ; move: A = direction (0 up, 1 down, 2 left, 3 right)
 move:

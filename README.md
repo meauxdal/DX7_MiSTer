@@ -96,6 +96,21 @@ The **Directory** lists the internal voices. Move the yellow cursor with the arr
 | `-` / `=` or `Home` / `Delete` | Decrease / increase by 1 |
 | `Page Down` / `Page Up` or `Insert` + `Home` / `Delete` | Decrease / increase by 10 |
 
+### Joypad
+
+A joypad drives the Editor in either key layout, but not in Play. Assign the buttons with **Define joystick buttons** in the OSD.
+
+| Button | Action |
+| --- | --- |
+| D-pad | Move the cursor. Hold to repeat |
+| `A` | Load the voice in Directory. Increase by 1 in Edit and Function. Hold to repeat |
+| `B` | Decrease by 1. Hold to repeat |
+| `X` | Next view: envelopes / keyboard scaling in Edit, or Foot / Channel Aftertouch / Breath / general in Function |
+| `Y` in Edit | Switch between LFO and Pitch EG |
+| `L` / `R` | Decrease / increase by 10 |
+| `Select` | Open Function or return to the previous page |
+| `Start` | Switch between Directory and Edit |
+
 The editor presses DX7 panel buttons for you. Yellow marks the requested field and red marks the firmware's current selection. Allow time for the red cursor to catch up, especially after a large change.
 
 ## Load a bank through MIDI
