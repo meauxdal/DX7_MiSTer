@@ -92,7 +92,7 @@ def voice(s, note, n, cfg, rnd):
         return op(phase, np.maximum(ec(95) - k * 600 // n, 0))
     if s["section"].startswith("3"):
         # Rate 16 after the attack's hold (22 units at rate 99's step)
-        step = 345 / 2 ** 18
+        step = 384 / 2 ** 18
         return op(phase, np.maximum(ec(99) - (k * step).astype(int), 16))
     com = COMLOG[COUNT[v[134] + 1] - 1] << 4
     if alone:

@@ -40,8 +40,8 @@ module dx7_egs (
 	localparam logic [11:0] LEVEL_TOP = 12'd4080;  // L 99, TL 0
 	localparam logic [11:0] LEVEL_MIN = 12'd16;
 	localparam logic [11:0] JUMP      = 12'd1716;  // attack starts here
-	localparam logic [26:0] HOLD      = 27'(431) << 18; // equal levels
-	localparam logic [26:0] HOLD_ATK  = 27'(22) << 18;  // L1 = 0 attack
+	localparam logic [26:0] HOLD      = 27'(480) << 18; // equal levels
+	localparam logic [26:0] HOLD_ATK  = 27'(24) << 18;  // L1 = 0 attack
 
 	// Detune per step in 16ths of an F unit, by key group (voice pitch
 	// [13:8]), from Dexed's measured ratio-mode curve; fixed mode uses 13.
@@ -134,12 +134,10 @@ module dx7_egs (
 		return t < $signed({3'b000, LEVEL_MIN}) ? LEVEL_MIN : t[11:0];
 	endfunction
 
-	// Q8.18 increment per sample for a 0-63 rate: Dexed's 44.1 kHz step
-	// (4 + q mod 4) << (q / 4 + 2), Q24, scaled by 230/256 = 44100/49096.
+	// Q8.18 increment per sample for a 0-63 rate: 0.2819 dB/s at rate 0,
+	// doubling every 4 rates.
 	function automatic logic [25:0] inc_of(input logic [5:0] q);
-		logic [25:0] m;
-		m = 26'((11'd4 + 11'(q[1:0])) * 11'd230) << q[5:2];
-		return m >> 4;
+		return 26'({1'b1, q[1:0], 4'b0}) << q[5:2];
 	endfunction
 
 	// Pipeline, one pass per slot per sample (the OPS moves `slot` on ce):
@@ -189,7 +187,7 @@ module dx7_egs (
 	// p3 combinational
 	wire [29:0] t_cur_q = {b_tcur, 18'b0};
 	wire [29:0] lv_jump = b_level < {JUMP, 18'b0} ? {JUMP, 18'b0} : b_level;
-	wire [4:0]  mult = 5'd17 - 5'(lv_jump[29:26]);
+	wire [4:0]  mult = 5'd16 - 5'(lv_jump[29:26]);
 	wire [30:0] lv_up = 31'(lv_jump) + 31'(mult * b_inc);
 	wire signed [31:0] lv_down = $signed({2'b00, b_level}) - $signed({6'b0, b_inc});
 	wire        rising = b_level < t_cur_q;

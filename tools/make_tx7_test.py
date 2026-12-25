@@ -184,7 +184,7 @@ def make_test(bank):
 
     s.section = "3 Slow decay"
     s.load(sine("DECAY", rates=(99, 16, 99, 99), levels=(99, 0, 0, 0)))
-    s.play([69], 65000, 3000, "note  69     440.0 Hz, about 59 s to zero")
+    s.play([69], 65000, 3000, "note  69     440.0 Hz, about 53 s to zero")
 
     s.section = "4 Voices, same note"
     s.load(sine("SINE X1"))

@@ -59,7 +59,7 @@ The TX7 uses the same component values here, so a TX7 recording can check this f
 | 0, 7: sync tones | Aligning recordings and measuring clock drift |
 | 1: 10 seconds of silence | Noise floor |
 | 2: sine from 65 Hz to 24.4 kHz, quarter tones from 10.5 kHz | Filter response, and images above 24.5 kHz |
-| 3: 440 Hz decaying to silence over about 59 seconds | Scaler steps and low-level noise |
+| 3: 440 Hz decaying to silence over about 53 seconds | Scaler steps and low-level noise |
 | 4: 1, 2, 4, 8 and 16 voices, first the same note, then different notes | Summing and headroom; the same note adds with random phase, so measure levels on the different notes |
 | 5: operator levels, algorithms with 1 to 6 carriers, modulation depth, feedback 0-7 | The OPS widths listed in `sim/ops_model.py` |
 | 6: BRASS 1, STRINGS 1, E.PIANO 1, BASS 1, TUB BELLS | Listening |
@@ -113,6 +113,19 @@ Three independent parts of the TX7 recording agree. "Before" and "after" are wha
 The decay rules out deeper modulation inside the OPS as the explanation: it has no modulation, and the TX7 still plays cleanly where our operator had already rounded to silence. The OPS widths assumed in `sim/ops_model.py` stay as they are.
 
 Notes are 5.6 dB louder than before at the same Volume boost. A voice at level 99 uses half of the operator's range, so 16 of them only reach the 16-bit limit if all their peaks line up.
+
+### Envelope speed and attack
+
+Until 2026-12-25 our EGS model ran Dexed's envelope steps at Dexed's 44.1 kHz, 10% too slow. Raph Levien's published measurement, 0.2819 dB/s at the slowest rate, is exactly one step per sample at the chip's own 49096 Hz. The TX7 agrees: it decays at 1.695 dB/s at rate 16, where the model now gives 1.691 and gave 1.520 before. Dexed's hold times are in real time, so they are now 480 level units instead of 431, for the same length.
+
+The attack changes with it. Levien's page gives its factor as 2 + (full scale - level) / 256, one less than Dexed's code. Time from 18 to 3 dB below the held level, for the seven STRINGS 1 notes, model against TX7:
+
+| Speed | Dexed's factor | Published factor |
+|---|---|---|
+| 44.1 kHz steps | 0.91 (before) | 1.10 |
+| 49096 Hz steps | 0.81 | 0.99 (now) |
+
+The 35 single factory notes, with the TX7 firmware's own register writes played through the models, are off by 0.75 dB in the median instead of 1.34 dB. STRINGS 1 improves most (0.09 dB from 0.35 dB). E.PIANO 1 still differs most (1.4 dB). Only rate 16 has been measured on its own; the other rates rest on the published formula, Dexed's hold times and these voices.
 
 ### Operator levels below 99
 

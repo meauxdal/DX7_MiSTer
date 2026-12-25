@@ -32,7 +32,7 @@ from ops_model import COMLOG, read_hex          # noqa: E402
 
 OCT = 20 * math.log10(2)
 SYNC_HZ = 1046.564              # note 84 after the EGS's rounding
-DECAY = 345 / 2 ** 18 * OPS_RATE / 256 * OCT    # dB/s, rate 16 (egs_model)
+DECAY = 384 / 2 ** 18 * OPS_RATE / 256 * OCT    # dB/s, rate 16 (egs_model)
 TX7_POLES = (22e3 * 330e-12, 27e3 * 330e-12)    # mixer, output amplifier
 BANDS = [125 * 2 ** i for i in range(8)]
 LOGSIN = np.array(read_hex("ops_logsin.hex"))

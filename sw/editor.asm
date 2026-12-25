@@ -2244,7 +2244,7 @@ newstage:
 	ldaa	0,x
 	staa	tgt
 	ldab	egq-egtgt,x
-	; step = (4 + q & 3) * 66 << (q >> 2) + time scale - 3
+	; step = (4 + q & 3) * 73 << (q >> 2) + time scale - 3
 	tba
 	lsra
 	lsra
@@ -2252,7 +2252,7 @@ newstage:
 	staa	tmp
 	andb	#3
 	addb	#4
-	ldaa	#66
+	ldaa	#73
 	mul
 	std	spd+1
 	clr	spd
@@ -2312,15 +2312,15 @@ es_go:	ldaa	hold
 	adcb	spd
 	stab	held
 	bcs	es_adv
-	ldaa	hold			; 431 units, or 22 before a silent attack
+	ldaa	hold			; 480 units, or 24 before a silent attack
 	deca
-	bne	es_h22
+	bne	es_hs
 	ldd	held
-	subd	#$1AF0
+	subd	#$1E00
 	bcc	es_adv
 	rts
-es_h22:	ldd	held
-	subd	#$0160
+es_hs:	ldd	held
+	subd	#$0180
 	bcc	es_adv
 	rts
 es_mv:	ldaa	lev
@@ -2347,7 +2347,7 @@ es_adv:	inc	stage
 	cmpa	#4
 	beq	ns_end
 	jmp	newstage
-	; attack: at least 1716, then 17 - level / 256 steps at a time
+	; attack: at least 1716, then 16 - level / 256 steps at a time
 es_rise:
 	ldd	lev
 	subd	#$6B40
@@ -2361,7 +2361,7 @@ es_fac:	ldab	lev
 	lsrb
 	lsrb
 	negb
-	addb	#17
+	addb	#16
 	stab	tmp
 es_add:	ldd	lev+1
 	addd	spd+1

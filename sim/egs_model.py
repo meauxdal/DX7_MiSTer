@@ -17,23 +17,28 @@ Sources for the envelope (no datasheet exists):
     (0-63); EG levels are TABLE_LOG[L] >> 1, attenuation 0-63; total
     level per slot is 2 * (TABLE_LOG[OL] +- keyboard scaling) + velocity,
     attenuation in 16ths of a Q8 octave, clamped >= 4, $FF = operator off.
-  - Envelope shape from Raph Levien's measurements (Dexed msfa env.cc):
+  - Envelope shape from Raph Levien's measurements (Dexed msfa env.cc, and
+    Dx7Envelope.wiki in Google's music-synthesizer-for-android):
     level is Q8 log2 gain; target = (L << 6) + outlevel - 4256 there,
     which in firmware units is 4080 - 64 * Leg - 16 * TL, floor 16: output
     level 99 without velocity is 3840 there and TL 15 here. 4080 - 16 * TL
     is the inverted register, so $FF comes out as silence. The TX7's slow
     decay, modulation and feedback agree (docs/DAC_PLAN.md);
-    rate q gives a 44.1 kHz step of (4 + q % 4) << (q / 4 + 2) in Q24;
-    rising stages first jump to 1716 and move by (17 - level / 256) steps;
-    stages whose target equals the current level hold instead of moving.
+    rate q steps by (4 + q % 4) << (q / 4 + 2) in Q24 per sample. Dexed
+    applies that at 44.1 kHz, but his measured 0.2819 dB/s at q = 0 needs
+    our 49096 Hz, and the TX7 agrees (1.695 dB/s at q = 10, here 1.691).
+    Rising stages first jump to 1716 and move by (16 - level / 256) steps:
+    the wiki's 2 + (3840 - level) / 256, where Dexed has 17. With 16 the
+    TX7's STRINGS 1 attacks fit within 1% on average, with 17 they are 19%
+    too short. Stages whose target equals the current level hold.
   - Dexed's hold times (statics[], measured on two TF1s) equal the time
-    to travel 431 Q8 units at the stage rate for all 77 measured rates
-    (spread 405-474), so the hold is a 431-unit count at the stage rate.
+    to travel 480 Q8 units at the stage rate for all 77 measured rates
+    (mean 479.4, spread 451-527), so the hold is a 480-unit count.
     An attack to L1 = 0 always holds, for 1/20 of that (Dexed's rule).
   - Rate scaling: Dexed adds (RS * x) >> 3, x = clamp(note / 3 - 7, 0,
     31). The firmware's voice pitch gives x = pitch[13:8] - 15 exactly
     for the notes checked (57, 60, 69, 81, 96), so the EGS can use it.
-  - Ours: steps scaled to 49096 Hz by 230/256; 18 fraction bits.
+  - Ours: 18 fraction bits, so every step is exact.
 
 Detune ($30-$35, sign-magnitude 0-7, bit 3 = minus, per the firmware's
 TABLE_DETUNE_VALUE): Dexed's curve "from my DX7" adds 0.0209 / 7 *
@@ -53,7 +58,7 @@ import random
 import sys
 
 TOP, FLOOR, JUMP = 4080, 16, 1716
-HOLD, HOLD_ATK = 431 << 18, 22 << 18
+HOLD, HOLD_ATK = 480 << 18, 24 << 18
 M27 = (1 << 27) - 1
 RATIO_BIAS, FIXED_BIAS = 960, 1024  # see the F comment in dx7_egs.sv
 AMS_SCALE = (0, 66, 109, 256)
@@ -79,7 +84,7 @@ def target(lev, tl):
 
 
 def inc(q):
-    return (((4 + (q & 3)) * 230) << (q >> 2)) >> 4
+    return (4 + (q & 3)) << ((q >> 2) + 4)
 
 
 class Egs:
@@ -191,7 +196,7 @@ class Egs:
                 adv = cnt + i >= hold_len
             elif level < tcur:
                 lj = max(level, JUMP << 18)
-                up = lj + (17 - (lj >> 26)) * i
+                up = lj + (16 - (lj >> 26)) * i
                 if up >= tcur:
                     nlevel, adv = tcur, True
                 else:
