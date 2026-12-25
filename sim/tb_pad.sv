@@ -41,7 +41,8 @@ module tb_pad;
 		.vblank(vblank), .rom_ok(1'b1), .led_l(8'hFF), .led_r(8'hFF),
 		.key(key), .key_en(key_en), .sw_inj(sw),
 		.pad_valid(valid), .pad_code(code), .pad_take(take),
-		.scr_a(scr_a), .scr_ch(ch), .scr_at(at), .border());
+		.scr_a(scr_a), .scr_ch(ch), .scr_at(at), .border(),
+		.bmp_a(13'd0), .bmp_q());
 
 	logic [8:0] got [$];
 	always @(posedge clk) begin

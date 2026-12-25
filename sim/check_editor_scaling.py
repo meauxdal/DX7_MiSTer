@@ -20,7 +20,7 @@ CURVES = ["-LIN", "-EXP", "+EXP", "+LIN"]
 
 def block(op):
     """Top left cell of operator op's block."""
-    return 9 + (op - 1) // 2 * 5, 0 if op % 2 else 20
+    return 8 + (op - 1) // 2 * 5, 0 if op % 2 else 20
 
 
 class Scaling(Bench):

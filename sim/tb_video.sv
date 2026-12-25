@@ -31,6 +31,10 @@ module tb_video;
 	logic [10:0] scr_a;
 	logic [7:0]  scr_ch, scr_at;
 	logic [3:0]  border;
+	logic [12:0] bmp_a;
+	logic [5:0]  bmp_q;
+	logic        pad_valid = 0, pad_take;
+	logic [8:0]  pad_code = 0;
 	logic [7:0]  led_l = 8'hFF, led_r = ~8'h6D;   // dark, "5"
 
 	// editor CPU E cycle: every 4 clk, as in DX7.sv
@@ -57,14 +61,16 @@ module tb_video;
 		.vblank(vblank), .rom_ok(rom_ok),
 		.led_l(led_l), .led_r(led_r),
 		.key(11'd0), .key_en(1'b1), .sw_inj(),
-		.pad_valid(1'b0), .pad_code(9'd0), .pad_take(),
-		.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border)
+		.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),
+		.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
+		.bmp_a(bmp_a), .bmp_q(bmp_q)
 	);
 
 	dx7_video dut (
 		.clk(clk), .tv15k(tv15k), .ce_pix(ce_pix), .hs(hs), .vs(vs), .de(de),
 		.r(r), .g(g), .b(b), .vblank(vblank),
 		.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
+		.bmp_a(bmp_a), .bmp_q(bmp_q),
 		.dd_a(dd_a), .dd_q(dd_q), .cg_a(cg_a), .cg_q(cg_q),
 		.lcd_on(1'b1), .lcd_cursor(1'b1), .lcd_blink(1'b0),
 		.lcd_cursor_idx(7'd47),
@@ -74,7 +80,7 @@ module tb_video;
 	initial begin
 		string l1, l2, fn, fbank, fram;
 		logic [15:0] leds;
-		int fd, n, x, y, lines, t15, nofw;
+		int fd, n, x, y, lines, t15, nofw, frames;
 		logic [7:0] syx [4104];
 		if (!$value$plusargs("out=%s", fn)) fn = "sim/out/video.ppm";
 		if (!$value$plusargs("bank=%s", fbank)) fbank = "rom/DX7-ROM1A.syx";
@@ -107,8 +113,18 @@ module tb_video;
 
 		repeat (40) @(posedge clk);
 		reset = 0;
-		// let the editor draw two frames, then record the third
-		repeat (3) begin @(negedge vs); @(posedge vs); end
+		// one key press if +key=hhh (hex, bit 8 = E0 code) asks for it
+		if ($value$plusargs("key=%h", pad_code)) begin
+			@(negedge vs);
+			pad_valid = 1;
+			@(posedge clk);
+			while (!pad_take) @(posedge clk);
+			#1 pad_valid = 0;
+		end
+		// let the editor draw two frames (or +frames), then record the
+		// next
+		if (!$value$plusargs("frames=%d", frames)) frames = 3;
+		repeat (frames) begin @(negedge vs); @(posedge vs); end
 		fd = $fopen(fn, "wb");
 		$fwrite(fd, "P6\n640 %0d\n255\n", tv15k ? 240 : 480);
 		lines = 0;

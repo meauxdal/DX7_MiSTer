@@ -400,6 +400,8 @@ always @(posedge clk_sys)
 wire  [7:0] scr_ch, scr_at;
 wire [10:0] scr_a;
 wire  [3:0] border;
+wire [12:0] bmp_a;
+wire  [5:0] bmp_q;
 wire        vblank;
 
 // The joypad always drives the editor, whoever has the PC keyboard
@@ -418,7 +420,8 @@ dx7_editor editor
 	.vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
 	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed),
 	.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),
-	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border)
+	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
+	.bmp_a(bmp_a), .bmp_q(bmp_q)
 );
 
 ///////////////////////   VIDEO   ////////////////////////////////
@@ -443,6 +446,7 @@ dx7_video video
 	// 31 kHz", so it keeps 480p.
 	.tv15k(~status[16] & ~forced_scandoubler),
 	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
+	.bmp_a(bmp_a), .bmp_q(bmp_q),
 	.dd_a(lcd_dd_a), .dd_q(lcd_dd_q), .cg_a(lcd_cg_a), .cg_q(lcd_cg_q),
 	.lcd_on(lcd_on), .lcd_cursor(lcd_cursor), .lcd_blink(lcd_blink),
 	.lcd_cursor_idx(lcd_cursor_idx),

@@ -27,6 +27,9 @@
 //                write: anything clears bit 7
 //   $5006        write: press (bit 7 = 1) or release (bit 7 = 0) panel
 //                switch n (bits 5-0, as dx7_panel_kbd: code $50 + n)
+//   $8000-$9FFF  write: graphics laid over the screen. Pixel row p (0-7)
+//                of cell n (0-1023) at $8000 + 8n + p, bit 5 = left
+//                column. Set pixels show in the cell's foreground colour.
 //   $C000-$FFFF  program ROM, 16 KB (vectors at the top)
 //
 // Timing: ce as for hd6303.sv; it must be at least 4 clk apart, because a
@@ -64,7 +67,11 @@ module dx7_editor #(
 	input  logic [10:0] scr_a,
 	output logic [7:0]  scr_ch,
 	output logic [7:0]  scr_at,
-	output logic [3:0]  border
+	output logic [3:0]  border,
+
+	// graphics read port: cell * 8 + pixel row, data the clk after
+	input  logic [12:0] bmp_a,
+	output logic [5:0]  bmp_q
 );
 	logic [15:0] addr;
 	logic [7:0]  dout, din;
@@ -86,6 +93,7 @@ module dx7_editor #(
 	wire sel_fw  = addr[15:7] == 9'h060;               // $3000-$307F
 	wire sel_scr = addr[15:12] == 4'h4;                // $4000-$4FFF
 	wire sel_io  = addr[15:12] == 4'h5;                // $5000-$5FFF
+	wire sel_bmp = addr[15:13] == 3'b100;              // $8000-$9FFF
 	wire sel_rom = addr[15:14] == 2'b11;
 
 	assign dx_a = sel_fw ? {6'h3F, addr[6:0]} : addr[12:0] - 13'h1000;
@@ -95,6 +103,7 @@ module dx7_editor #(
 	(* ramstyle = "M10K" *) logic [7:0] wrk [2048];
 	(* ramstyle = "M10K" *) logic [7:0] chr [2048];
 	(* ramstyle = "M10K" *) logic [7:0] atr [2048];
+	(* ramstyle = "M10K" *) logic [5:0] bmp [8192];
 	initial $readmemh(ROM, rom);
 
 	// The screen starts blank in the simulator too (the program clears it
@@ -105,6 +114,7 @@ module dx7_editor #(
 		atr[i] = 8'h00;
 		wrk[i] = 8'h00;
 	end
+	initial for (int i = 0; i < 8192; i++) bmp[i] = 6'h00;
 	// synthesis translate_on
 
 	logic [7:0] rom_q, wrk_q, chr_q, atr_q;
@@ -131,6 +141,11 @@ module dx7_editor #(
 	always_ff @(posedge clk) begin
 		scr_ch <= chr[scr_a];
 		scr_at <= atr[scr_a];
+	end
+
+	always @(posedge clk) begin
+		if (wr && sel_bmp) bmp[addr[12:0]] <= dout[5:0];
+		bmp_q <= bmp[bmp_a];
 	end
 
 	// ----------------------------------------------------------- I/O

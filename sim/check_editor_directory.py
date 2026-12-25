@@ -153,8 +153,8 @@ def check_operators():
     t.key("6", .04)
     t.key("3", .04)
     t.wait("OP1, OP3, OP6 off", lambda: t.ram(0x209B) == 0b010110)
-    for op, row, col, on in ((1, 9, 0, 0), (2, 9, 20, 1), (3, 14, 0, 0),
-                             (4, 14, 20, 1), (5, 19, 0, 1), (6, 19, 20, 0)):
+    for op, row, col, on in ((1, 8, 0, 0), (2, 8, 20, 1), (3, 13, 0, 0),
+                             (4, 13, 20, 1), (5, 18, 0, 1), (6, 18, 20, 0)):
         want = 0x1A if on else 0xF5
         t.wait(f"OP{op} title", lambda: t.ed.attr_at(row, col) == want)
     for name in "136":
@@ -162,7 +162,7 @@ def check_operators():
     t.wait("all on", lambda: t.ram(0x209B) == 0x3F)
     assert bytes(t.b.ram[0x1000:0x109B]) == before, "voice data changed"
     rows = t.ed.text().splitlines()
-    assert "1-6 OP" in rows[23] and rows[24].endswith("F2 PEG F3 Scale"), rows[23:]
+    assert "1-6 OP  F4 Graph" in rows[23] and rows[24].endswith("F2 PEG F3 Scale"), rows[23:]
     t.key("2", .3)
     t.key("F2", .6)                             # editing still works after it
     assert "Pitch EG" in t.ed.text().splitlines()[3]

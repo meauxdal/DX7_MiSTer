@@ -16,7 +16,11 @@ from where the fields are on the screen.
 Usage: python -I tools/gen_ed_edit.py <out.inc>
 """
 
+import os
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import gen_ed_alg  # noqa: E402
 
 # Firmware on-chip RAM bytes behind multi-parameter buttons (v1.8)
 KBD_TOGGLE = 0x94     # E24/E25: 0 = left, $FF = right
@@ -55,12 +59,12 @@ def field(r, c, width, button, op=None, sub=(0, 0)):
 
 
 # ---------------------------------------------------------------- block A
-label(3, 0, "Voice")
-value(3, 6, F_NAME, 145)
+# Cells 11-19 of rows 3-7 hold the algorithm diagram.
+value(3, 0, F_NAME, 145)
 label(4, 0, "Alg")
 value(4, 4, F_ALG, 134, button=6)
-label(4, 8, "Fb")
-value(4, 11, F_D1, 135, button=7)
+label(4, 7, "Fb")
+value(4, 10, F_D1, 135, button=7)
 label(5, 0, "Trans")
 value(5, 6, F_NOTE, 144, button=30)
 label(6, 0, "OscSync")
@@ -68,10 +72,28 @@ value(6, 8, F_ONOFF, 136, button=16, sub=(OSC_FLAG, 1))
 
 # -------------------------------------------------------------- operators
 # OP1-OP6 in a 2 x 3 grid; buffer index i = 6 - OP number
+#
+# In the graph view (F4) a 14 x 4 cell graph takes the place of the EG or
+# scaling numbers and the frequency. Every cursor field stays, in the same
+# order and with the same neighbours, but these are shown elsewhere: the
+# frequency in the third row, and the rest one at a time in the fourth
+# (the "readout": two letters and the value).
+BLOCK_ROW = 8
+GRAPH_COL = 14                 # first cell right of the graph
+shown_at = {}                  # field record -> (cell, label, format, arg)
+
+
+def readout(r, c, text, fmt, arg):
+    """The latest field's place in the graph view."""
+    at = GRAPH_COL + 6 - WIDTH[fmt]
+    shown_at[fields[-1]] = ((r + 4, c + at), text, fmt, arg)
+
+
+num_labels, num_values, graph_values = [], [], []
 for n in range(1, 7):
     i = 6 - n
     base = i * 21
-    r = 9 + (n - 1) // 2 * 5
+    r = BLOCK_ROW + (n - 1) // 2 * 5
     c = 0 if n % 2 else 20
     value(r, c, F_OPON, i)
     label(r, c + 4, "OL")
@@ -84,12 +106,16 @@ for n in range(1, 7):
     value(r + 1, c + 18, F_D1, base + OP_RS, button=25, op=i)
     label(r + 2, c + 14, "Dt")
     value(r + 2, c + 17, F_DET, base + OP_DETUNE, button=19, op=i)
-    label(r + 3, c, "F")
-    value(r + 3, c + 2, F_FREQ, base + OP_MODE)
+    num_labels.append((r + 3, c, "F"))
+    num_values.append((r + 3, c + 2, F_FREQ, base + OP_MODE))
+    graph_values.append((r + 3, c + 15, F_FREQ, base + OP_MODE))
     field(r + 3, c + 2, 2, 17, op=i)              # coarse: integer part
+    shown_at[fields[-1]] = ((r + 3, c + 15), "", None, 0)
     field(r + 3, c + 5, 2, 18, op=i)              # fine: fraction
-    value(r + 3, c + 8, F_MODE, base + OP_MODE, button=16, op=i,
-          sub=(OSC_FLAG, 0))
+    shown_at[fields[-1]] = ((r + 3, c + 18), "", None, 0)
+    num_values.append((r + 3, c + 8, F_MODE, base + OP_MODE))
+    field(r + 3, c + 8, 3, 16, op=i, sub=(OSC_FLAG, 0))
+    readout(r, c, "Md", F_MODE, base + OP_MODE)
 
 common = (labels, values, fields)
 
@@ -103,7 +129,7 @@ def op_view(draw):
     labels, values, fields = [], [], []
     for n in range(1, 7):
         i = 6 - n
-        draw(9 + (n - 1) // 2 * 5, 0 if n % 2 else 20, i, i * 21)
+        draw(BLOCK_ROW + (n - 1) // 2 * 5, 0 if n % 2 else 20, i, i * 21)
     assert len(fields) % 6 == 0
     return labels, values, fields
 
@@ -114,20 +140,25 @@ def draw_eg(r, c, i, base):
     for k in range(4):
         value(r + 1, c + 2 + 3 * k, F_D2, base + OP_RATE + k, button=20,
               op=i, sub=(EG_SUB, k))
+        readout(r, c, "R%d" % (k + 1), F_D2, base + OP_RATE + k)
         value(r + 2, c + 2 + 3 * k, F_D2, base + OP_LEVEL + k, button=21,
               op=i, sub=(EG_SUB, k))
+        readout(r, c, "L%d" % (k + 1), F_D2, base + OP_LEVEL + k)
 
 
 def draw_ks(r, c, i, base):
     label(r + 3, c + 12, "BP")
     value(r + 3, c + 15, F_BP, base + OP_BP, button=22, op=i)
+    readout(r, c, "BP", F_BP, base + OP_BP)
     for k, name, curve, depth in ((0, "Lft", OP_LCURVE, OP_LDEPTH),
                                   (1, "Rgt", OP_RCURVE, OP_RDEPTH)):
         label(r + 1 + k, c, name)
         value(r + 1 + k, c + 4, F_CURVE, base + curve, button=23, op=i,
               sub=(KBD_TOGGLE, k))
+        readout(r, c, name[0] + "c", F_CURVE, base + curve)
         value(r + 1 + k, c + 9, F_D2, base + depth, button=24, op=i,
               sub=(KBD_TOGGLE, k))
+        readout(r, c, name[0] + "d", F_D2, base + depth)
 
 
 op_eg = op_view(draw_eg)
@@ -257,11 +288,27 @@ def write_fields(w, name, fields):
     w("")
 
 
+def write_graph_fields(w, name, fields):
+    """Graph view: cell, label, format ($FF none), argument per field."""
+    w(f"{name}:")
+    for f in fields:
+        (r, c), text, fmt, arg = shown_at.get(f, (f[:2], "", None, 0))
+        w("\tfdb\tpos(%d,%d)" % (r, c))
+        text = [ord(v) for v in text] or [0, 0]
+        w("\tfcb\t%d,%d,$%02X,%d" % (*text, 0xFF if fmt is None else fmt,
+                                     arg))
+    w("")
+
+
 def main():
     out = []
     w = out.append
     w("; generated by tools/gen_ed_edit.py - do not edit")
-    for name, (labels, values, _) in (("edit", common), ("eg", op_eg),
+    for name, (labels, values, _) in (("edit", common), ("num", (num_labels,
+                                                                num_values,
+                                                                None)),
+                                      ("graph", ([], graph_values, None)),
+                                      ("eg", op_eg),
                                       ("ks", op_ks), ("lfo", lfo),
                                       ("pitch", pitch)):
         write_draw_tables(w, name, labels, values)
@@ -271,6 +318,11 @@ def main():
     w(f"OPFIELDS\tequ\t{len(common[2])}")
     w(f"EGSTEP\tequ\t{len(op_eg[2]) // 6}")
     w(f"KSSTEP\tequ\t{len(op_ks[2]) // 6}")
+    assert len(shown_at) == 6 * 3 + len(op_eg[2]) + len(op_ks[2])
+    write_graph_fields(w, "gfl_EG", common[2] + op_eg[2])
+    write_graph_fields(w, "gfl_KS", common[2] + op_ks[2])
+    w("; algorithm diagrams (gen_ed_alg.py)")
+    gen_ed_alg.asm(w)
     counts = []
     for on, op in (("EG", op_eg), ("KS", op_ks)):
         w(f"BLOCKB_{on}\tequ\t{len(common[2]) + len(op[2])}")

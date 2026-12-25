@@ -14,8 +14,8 @@ cycle instead of about 10.6); that is enough for its per-frame work and
 keeps the run time down. Frames are 1/60 s of firmware time.
 
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
-       [--steps "F1 RIGHT ..."] [--ram out.hex]
-Keys: F1 F2 F3 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+       [--steps "F1 RIGHT ..."] [--ram out.hex] [--picture out.ppm]
+Keys: F1 F2 F3 F4 T Y F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
 ENTER KPENTER 1-6 (operator on/off), PADA PADX (joypad A and X),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
@@ -31,7 +31,8 @@ from hd6303 import HD6303  # noqa: E402
 EDRATIO = 2
 FRAME = E_HZ / 60
 # DEC / INC are the Home / Delete keys (-1 / +1)
-KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
+KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F4": (0x0C, 0),
+        "T": (0x2C, 0), "Y": (0x35, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
         "F9": (0x01, 0), "TAB": (0x0D, 0),
         "UP": (0x75, 1), "DOWN": (0x72, 1),
         "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "DEC": (0x6C, 1),
@@ -44,6 +45,11 @@ KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F7": (0x83, 0), "F8"
         "PADA": (0x91, 0), "PADX": (0x92, 0)}
 
 
+MSX = [bytes.fromhex(v) for v in (
+    "000000 000000 21C842 5EDC78 5455ED 7D76FC D4524D 42EBF5 "
+    "FC5554 FF7978 D4C154 E6CE80 21B03B C95BBA CCCCCC FFFFFF").split()]
+
+
 class Editor:
     def __init__(self, board, rom):
         assert len(rom) == 16384
@@ -51,6 +57,7 @@ class Editor:
         self.rom = rom
         self.wrk = bytearray(2048)
         self.scr = bytearray(4096)
+        self.bmp = bytearray(8192)     # graphics: cell * 8 + pixel row
         self.kev = None            # (code, flags) waiting
         self.keys_on = True        # F10: the PC keyboard drives the editor
         self.taps = []             # (main cycle, switch, pressed)
@@ -87,6 +94,8 @@ class Editor:
             self.wrk[a - 0x0800] = v
         elif 0x4000 <= a < 0x5000:
             self.scr[a - 0x4000] = v
+        elif 0x8000 <= a < 0xA000:
+            self.bmp[a - 0x8000] = v & 0x3F
         elif a == 0x5004:
             self.kev = None
         elif a == 0x5006:
@@ -107,6 +116,36 @@ class Editor:
                 s += chr(ch) if 0x20 <= ch < 0x7F else " "
             rows.append(s.rstrip())
         return "\n".join(rows)
+
+    def pixels(self, r, c, rows, cols):
+        """Graphics of a block of cells: one string of # and . per line"""
+        return ["".join(format(self.bmp[((r + y // 8) * 40 + c + x) * 8
+                                        + y % 8], "06b")
+                        for x in range(cols)).translate({48: ".", 49: "#"})
+                for y in range(rows * 8)]
+
+    def picture(self, path):
+        """The 40 x 26 cells as dx7_video.sv draws them, 2x, without the
+        LCD and the LED digits."""
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "..", "rtl", "mem",
+                               "ed_font.hex")) as f:
+            font = [int(v, 16) for v in f.read().split()]
+        out = bytearray()
+        for y in range(26 * 8):
+            line = bytearray()
+            for c in range(40):
+                n = y // 8 * 40 + c
+                ch, at = self.scr[2 * n], self.scr[2 * n + 1]
+                bits = font[ch * 8 + y % 8]
+                if n < 1024:
+                    bits |= self.bmp[n * 8 + y % 8]
+                for x in range(6):
+                    line += MSX[at >> 4 if bits >> (5 - x) & 1
+                                else at & 15] * 2
+            out += line * 2
+        with open(path, "wb") as f:
+            f.write(b"P6\n480 416\n255\n" + out)
 
     def attr_at(self, r, c):
         return self.scr[(r * 40 + c) * 2 + 1]
@@ -151,6 +190,7 @@ def main():
     ap.add_argument("--boot", type=float, default=1.5)
     ap.add_argument("--steps", default="")
     ap.add_argument("--ram", help="write the DX7 RAM + on-chip RAM (hex)")
+    ap.add_argument("--picture", help="write the editor's screen (.ppm)")
     args = ap.parse_args()
 
     b = Board(open(args.firmware, "rb").read(), open(args.sub, "rb").read())
@@ -174,6 +214,8 @@ def main():
         print("%-6s %s  taps %d" % (step, state(b), len(ed.taps) // 2))
     print("LCD |%s|%s|" % b.lcd.lines())
     print(ed.text())
+    if args.picture:
+        ed.picture(args.picture)
     if args.ram:
         with open(args.ram, "w", newline="\n") as f:
             for v in bytes(b.ram) + bytes(b.cpu.ram):

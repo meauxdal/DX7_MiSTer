@@ -30,12 +30,15 @@ def main():
     assert t.ram(0x2000 + 134) == before + 1, "A is +1 in Edit"
     t.key("MINUS", .4)
     assert t.ram(0x2000 + 134) == before
-    t.key("PADX", .6)                           # as F3
+    t.key("PADX", .3)
+    t.wait("EG graphs", lambda: any(t.ed.bmp[9 * 320:]))
+    t.key("PADX", .6)                           # then as F3
     t.wait("scaling view", lambda: 20 <= t.ram(0x20A3) <= 24)
-    scaling = t.ram(0x20A3)
+    t.key("PADX", .3)
+    t.wait("scaling graphs", lambda: any(t.ed.bmp[9 * 320:]))
     t.key("PADX", .6)
-    t.wait("EG view", lambda: t.ram(0x20A3) in (20, 21)
-           and t.ram(0x20A3) != scaling)
+    t.wait("EG view", lambda: t.ram(0x20A3) in (20, 21))
+    assert not any(t.ed.bmp[9 * 320:])
     t.key("TAB", .6)
     t.wait("Function", lambda: t.page("Function"))
     for title in ("Foot Controller", "Channel Aftertouch",

@@ -88,6 +88,8 @@ The **Directory** lists the internal voices. Move the yellow cursor with the arr
 | `F1` | Switch between Directory and Edit |
 | `F2` in Edit | Switch between LFO and pitch envelope (Pitch EG) |
 | `F3` in Edit | Switch the operator blocks between envelopes (EG) and keyboard scaling: left/right curve and depth, break point (BP) |
+| `F4` in Edit | Switch the operator blocks between numbers and graphs |
+| `T` / `Y` with envelope graphs | Halve / double the time shown, from 0.5 to 16 seconds |
 | `Tab` | Open Function or return to the previous page |
 | `F7` / `F8` / `F9` in Function | Open Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
 | Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |
@@ -95,6 +97,10 @@ The **Directory** lists the internal voices. Move the yellow cursor with the arr
 | `1`–`6` in Edit | Switch operators 1–6 on or off |
 | `-` / `=` or `Home` / `Delete` | Decrease / increase by 1 |
 | `Page Down` / `Page Up` or `Insert` + `Home` / `Delete` | Decrease / increase by 10 |
+
+The Edit page draws the current algorithm. The bracket on the right of an operator is the feedback loop, and an operator that is switched off loses its box.
+
+With graphs, the arrow keys and values work as before. The selected parameter and its value appear below the operator's frequency. Envelope graphs show the note C3 without the output level, and the dotted line is where the key is released. Keyboard scaling graphs show the output level over the whole key range, and the dotted line is the break point.
 
 ### Joypad
 
@@ -105,7 +111,7 @@ A joypad drives the Editor in either key layout, but not in Play. Assign the but
 | D-pad | Move the cursor. Hold to repeat |
 | `A` | Load the voice in Directory. Increase by 1 in Edit and Function. Hold to repeat |
 | `B` | Decrease by 1. Hold to repeat |
-| `X` | Next view: envelopes / keyboard scaling in Edit, or Foot / Channel Aftertouch / Breath / general in Function |
+| `X` | Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Foot / Channel Aftertouch / Breath / general in Function |
 | `Y` in Edit | Switch between LFO and Pitch EG |
 | `L` / `R` | Decrease / increase by 10 |
 | `Select` | Open Function or return to the previous page |

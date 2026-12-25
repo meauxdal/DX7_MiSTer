@@ -14,6 +14,8 @@
 // 2x, so 240p loses nothing. The grid is 480 x 416 at (80, 32): in 240p,
 // 208 of 240 lines and 75% of the width, inside a CRT's overscan. Around
 // it is the border colour. Attribute byte = fg << 4 | bg, MSX palette.
+// Each cell also shows 6 x 8 pixels of the editor's graphics memory in its
+// foreground colour, on top of the glyph (cells 0-1023 only).
 //
 // Cells 36-39 of rows 0 and 1 show the DX7's two 7-segment LED digits,
 // covering the editor's text there. They are lit straight from the LED
@@ -36,6 +38,8 @@ module dx7_video (
 	input  logic [7:0]  scr_ch,
 	input  logic [7:0]  scr_at,
 	input  logic [3:0]  border,
+	output logic [12:0] bmp_a,
+	input  logic [5:0]  bmp_q,
 
 	// the LCD
 	output logic [6:0]  dd_a,
@@ -158,7 +162,10 @@ module dx7_video (
 	logic       s2_led, s2_seg, s2_lit;            // LED area, segment, lit
 	logic [2:0] s2_px;
 	logic [7:0] s2_at;
+	logic [5:0] s2_bmp;
 	logic [10:0] font_a;
+
+	assign bmp_a = {scr_a[9:0], s1_py};
 
 	wire [7:0] led = s1_dig ? led_r : led_l;
 	wire [7:0] code = s1_lcd ? dd_q : scr_ch;
@@ -171,6 +178,7 @@ module dx7_video (
 		s2_seg   <= s1_seg != SEG_NONE;
 		s2_lit   <= !led[s1_seg];
 		s2_at    <= scr_at;
+		s2_bmp   <= scr_a[10] ? 6'd0 : bmp_q;
 		s2_cg    <= s1_lcd && dd_q[7:4] == 4'h0;
 		s2_atcur <= dd_a == lcd_cursor_idx;
 		s2_curs  <= s1_py == 3'd7;
@@ -226,7 +234,7 @@ module dx7_video (
 		else if (s2_led)
 			{r, g, b} <= !s2_seg ? 24'h000000 : s2_lit ? 24'hFF281E : 24'h300806;
 		else if (s2_grid)
-			{r, g, b} <= msx(glyph[3'd5 - s2_px] ? s2_at[7:4] : s2_at[3:0]);
+			{r, g, b} <= msx(glyph[3'd5 - s2_px] || s2_bmp[3'd5 - s2_px] ? s2_at[7:4] : s2_at[3:0]);
 		else
 			{r, g, b} <= msx(border);
 	end

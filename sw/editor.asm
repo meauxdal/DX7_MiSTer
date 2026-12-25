@@ -15,7 +15,8 @@
 ;
 ; F10 hands the PC keyboard to the editor (rows 0-1 say which).
 ; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, F3
-; swaps the operators' EGs and keyboard scaling, and F7-F9
+; swaps the operators' EGs and keyboard scaling, F4 their numbers and
+; graphs (T and Y change the graphs' time scale), and F7-F9
 ; toggle controller settings in Function.
 ; the cursor keys move the Edit page cursor, 1-6 switch operators, and
 ; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
@@ -44,10 +45,12 @@ PAD_A	equ	$91			; joypad codes (dx7_pad.sv)
 PAD_X	equ	$92
 KEYF	equ	$5004			; b0 E0 code, b1 pressed, b7 new
 SWIO	equ	$5006			; W: b7 press / release, b5-0 switch
+BMP	equ	$8000			; W: graphics, cell * 8 + pixel row
 
 ; the DX7's RAM (symbols from the v1.8 disassembly)
 VOICES	equ	$1000			; 32 x 128 bytes, packed; name at +118
 EDBUF	equ	$2000			; M_PATCH_BUFFER_EDIT, 155 bytes
+FWCURVE	equ	$2187			; level scaling, 43 bytes per operator, OP6 first
 OPSTAT	equ	$209B			; operator on/off, bit 0 = OP6
 PATCHNO	equ	$209D			; M_PATCH_NUMBER_CURRENT, 0-31
 SELOP	equ	$209F			; selected operator, 0 = OP6
@@ -112,6 +115,21 @@ A_TGT	equ	(BLACK<<4)|LYELLOW	; where the editor is heading
 A_OPON	equ	(BLACK<<4)|DYELLOW	; operator title, on
 A_OPOFF	equ	(WHITE<<4)|LBLUE	; operator title, off
 
+A_GRAPH	equ	(LYELLOW<<4)|BLACK	; operator graphs
+
+; the graphs in the operator blocks
+GCOLS	equ	14			; cells wide (6 pixels each), 4 high
+GBASE	equ	30			; pixel row of level 0
+OP_BP	equ	8			; offsets in an operator's parameters
+OP_RS	equ	13
+
+; work RAM
+GBUF	equ	$0800			; pixels being drawn
+GMAX	equ	GCOLS*8*4
+GKEYS	equ	$0A00			; 6 x 43 bytes: what the graphs show
+
+; graphics address of the graph below a block's title at (row, col)
+gcell	function row,col,BMP+(((row)+1)*40+(col))*8
 ; cell address
 pos	function row,col,SCR+((row)*40+(col))*2
 
@@ -160,6 +178,34 @@ dirprev	rmb	1			; current voice last frame
 dirvoice rmb	1			; voice being loaded
 dirload	rmb	1			; 2: press MEMORY INT, 1: the voice, 0 idle
 opkeys	rmb	1			; operator buttons to press, bit 0 = OP1
+graph	rmb	1			; operators: 0 numbers, 1 graphs
+tscale	rmb	1			; graph width: 0.5 s << tscale
+shown2	rmb	1			; tscale << 1 | graph
+gx	rmb	1			; pixel, relative to the buffer
+gy	rmb	1
+ghgt	rmb	1			; line length
+gwid	rmb	1			; buffer: bytes per cell row
+grows	rmb	1			; cell rows
+gptr	rmb	2
+gdst	rmb	2
+gop	rmb	1			; operator looked at, 0 = OP6
+gdone	rmb	1			; operators drawn, bit 0 = OP6
+algdone	rmb	1			; nonzero: the diagram is drawn
+algno	rmb	1			; and shows this algorithm
+algops	rmb	1			; with these operators on
+gprev	rmb	1
+gnow	rmb	1
+ghi	rmb	1			; level range in a column
+glo	rmb	1
+lev	rmb	3			; envelope level
+spd	rmb	3			; its step
+held	rmb	3			; how far a waiting stage has come
+tgt	rmb	1
+stage	rmb	1
+hold	rmb	1			; waiting: 1 as usual, 2 silent attack
+atk0	rmb	1			; EG level register of level 1
+egtgt	rmb	4			; targets of the stages
+egq	rmb	4			; rates of the stages, 0-63
 
 ; ---------------------------------------------------------------- code
 	org	$C000
@@ -176,6 +222,12 @@ reset:
 	clr	voicepg
 	clr	pitchview
 	clr	opview
+	clr	graph
+	clr	gop
+	clr	algdone
+	clr	gdone
+	ldaa	#2			; 2 s
+	staa	tscale
 	clr	funcview
 	clr	want
 	clr	pend
@@ -227,9 +279,15 @@ fr_lay:	ldaa	page			; firmware there or not, other page:
 	tst	opview
 	beq	fr_op
 	oraa	#$80
-fr_op:	cmpa	shown
+fr_op:	ldab	tscale
+	aslb
+	orab	graph
+	cmpa	shown
+	bne	fr_new
+	cmpb	shown2
 	beq	fr_same
-	staa	shown
+fr_new:	staa	shown
+	stab	shown2
 	jsr	layout
 fr_same:
 	jsr	leds
@@ -249,10 +307,11 @@ fr_ed:	ldaa	page
 	bra	fr_inj
 fr_fn:	jsr	func_draw
 fr_inj:	jsr	inject
-	bra	frame
+	jmp	frame
 
 ; ------------------------------------------------- static page layout
 layout:
+	jsr	gforget
 	ldaa	#BLACK
 	staa	STAT			; border
 	ldx	#pos(2,0)
@@ -319,17 +378,65 @@ lay_voice:
 	jsr	texts
 	ldx	#t_edit
 	jsr	texts
+	tst	graph
+	bne	lay_gr
+	ldx	#t_num
+	jsr	texts
 	ldx	#t_eg
 	tst	opview
 	beq	lay_ov
 	ldx	#t_ks
 lay_ov:	jsr	texts
+lay_lfo:
 	ldx	#t_lfo
 	tst	pitchview
 	beq	lay_b
 	ldx	#t_pitch
 lay_b:
 	jmp	texts
+lay_gr:	ldx	#gplace			; the graphs' own colours
+lay_gb:	ldd	0,x			; graphics address -> cell address
+	lsrd
+	lsrd
+	addd	#SCR-(BMP/4)
+	inx
+	inx
+	pshx
+	std	gptr
+	ldab	#4
+	stab	grows
+lay_g1:	ldx	gptr
+	ldaa	#GCOLS
+	staa	cnt
+lay_g2:	ldaa	#A_GRAPH
+	staa	1,x
+	inx
+	inx
+	dec	cnt
+	bne	lay_g2
+	ldd	gptr
+	addd	#80
+	std	gptr
+	dec	grows
+	bne	lay_g1
+	pulx
+	cpx	#gplace+12
+	bne	lay_gb
+	tst	opview
+	bne	lay_lfo
+	ldx	#t_time
+	jsr	texts
+	ldx	#pos(7,31)
+	stx	dst
+	ldaa	#A_VAL
+	staa	attr
+	ldab	tscale
+	ldaa	#6
+	mul
+	ldx	#s_times
+	abx
+	jsr	puts
+	bra	lay_lfo
 
 ; fill cells from X up to lim with D (A = character, B = attribute)
 fill:
@@ -533,7 +640,7 @@ kp_minus:
 	ldaa	#1
 	cmpb	#$55			; =
 	beq	kp_val
-	rts
+	jmp	kp_graph
 kp_ophit:
 	eora	opkeys			; twice before it is pressed: no change
 	staa	opkeys
@@ -591,8 +698,34 @@ kp_10:	tst	insdn			; Ins held: ten steps
 kp_m10:	tba
 kp_val:	jmp	addval
 kp_mv:	jmp	move
+kp_graph:
+	ldaa	page
+	cmpa	#1
+	bne	pd_end
+	cmpb	#$0C			; F4: numbers / graphs
+	bne	kg_t
+	ldaa	graph
+	eora	#1
+	staa	graph
+	rts
+kg_t:	tst	graph
+	beq	pd_end
+	ldaa	tscale
+	cmpb	#$2C			; T: half the time
+	bne	kg_y
+	deca
+	bmi	pd_end
+	bra	kg_set
+kg_y:	cmpb	#$35			; Y: twice the time
+	bne	pd_end
+	inca
+	cmpa	#6
+	beq	pd_end
+kg_set:	staa	tscale
+	rts
 ; joypad: A loads a voice in the Directory and is +1 elsewhere; X shows
-; the page's next view (Function: foot, aftertouch, breath, general)
+; the page's next view (Edit: EG, EG graphs, scaling, scaling graphs;
+; Function: foot, aftertouch, breath, general)
 kp_pad:	cmpb	#PAD_X
 	bhi	pd_end
 	beq	kp_padx
@@ -605,6 +738,12 @@ kp_padx:
 	ldaa	page
 	cmpa	#PAGE_FUNC
 	beq	kp_padf
+	cmpa	#1
+	bne	pd_end
+	ldaa	graph			; numbers, graphs, the other numbers ...
+	eora	#1
+	staa	graph
+	bne	pd_end
 	ldab	#$04			; as F3
 	jmp	kp_plain
 kp_padf:
@@ -1179,7 +1318,17 @@ ctrlfields:
 
 ; ------------------------------------------------------------ Edit page
 edit_draw:
+	jsr	algdraw
 	ldx	#ev_edit
+	bsr	edit_values
+	tst	graph
+	beq	ev_num1
+	jsr	opgraph
+	jsr	readouts
+	ldx	#ev_graph
+	bra	ev_ops
+ev_num1:
+	ldx	#ev_num
 	bsr	edit_values
 	ldx	#ev_eg
 	tst	opview
@@ -1239,10 +1388,24 @@ ev_end:	rts
 ; hilite: A = attribute for field B's cells
 hilite:
 	staa	attr
+	pshb
 	jsr	fldptr
+	pulb
 	ldaa	2,x
 	staa	cnt
-	ldx	0,x
+	tst	graph
+	beq	hi_at
+	ldaa	page
+	cmpa	#1
+	bne	hi_at
+	ldaa	#BLOCKB_EG		; block B stays where it is
+	tst	opview
+	beq	hi_v
+	ldaa	#BLOCKB_KS
+hi_v:	cba
+	bls	hi_at
+	jsr	gfield
+hi_at:	ldx	0,x
 hi_lp:	ldaa	attr
 	staa	1,x
 	inx
@@ -1520,6 +1683,764 @@ dg_e:	addd	pw
 	std	v16
 	inx
 	rts
+
+; ------------------------------------------------------------- graphics
+; Pixels are drawn into a buffer in work RAM and then copied to the
+; graphics memory in one go. The buffer holds gwid / 8 cells per row, 8
+; bytes per cell, bit 5 = left column.
+
+; gopen: clear the buffer; A = bytes per cell row, B = cell rows
+gopen:
+	staa	gwid
+	stab	grows
+	ldx	#GBUF
+	ldd	#0
+go_lp:	std	0,x
+	inx
+	inx
+	cpx	#GBUF+GMAX
+	bne	go_lp
+	rts
+
+; plot: set the pixel at gx, gy; vline: ghgt pixels from there down (at
+; least one), gy moves on
+vline:
+	bsr	plot
+	inc	gy
+	dec	ghgt
+	bne	vline
+	rts
+plot:
+	ldaa	gy
+	lsra
+	lsra
+	lsra
+	ldab	gwid
+	mul
+	addd	#GBUF
+	std	gptr
+	ldab	gx
+	aslb
+	ldx	#pixtab
+	abx
+	ldaa	1,x			; bit
+	ldab	0,x			; cell * 8
+	ldx	gptr
+	abx
+	ldab	gy
+	andb	#7
+	abx
+	oraa	0,x
+	staa	0,x
+	rts
+
+; gshow: copy the buffer to the cells at gdst
+gshow:
+	ldx	#GBUF
+	stx	gptr
+gs_row:	ldab	gwid
+	stab	cnt
+	ldd	gdst
+	pshb
+	psha
+gs_lp:	ldx	gptr
+	ldd	0,x
+	inx
+	inx
+	stx	gptr
+	ldx	gdst
+	std	0,x
+	inx
+	inx
+	stx	gdst
+	dec	cnt
+	dec	cnt
+	bne	gs_lp
+	pula
+	pulb
+	addd	#320
+	std	gdst
+	dec	grows
+	bne	gs_row
+	rts
+
+; gforget: clear the graphics memory; everything is to be drawn again
+gforget:
+	ldx	#BMP
+	ldd	#0
+gf_lp:	std	0,x
+	inx
+	inx
+	cpx	#BMP+$2000
+	bne	gf_lp
+	staa	algdone
+	staa	gdone
+	rts
+
+; ---------------------------------------------------- algorithm diagram
+; Boxes for the operators that are on, bare digits for those that are off
+algdraw:
+	ldaa	EDBUF+134
+	anda	#31
+	ldab	OPSTAT
+	andb	#$3F
+	tst	algdone
+	beq	ad_go
+	cmpa	algno
+	bne	ad_go
+	cmpb	algops
+	bne	ad_go
+	rts
+ad_go:	staa	algno
+	stab	algops
+	inc	algdone
+	ldd	#(72<<8)|5
+	jsr	gopen
+	ldab	algno
+	aslb
+	ldx	#algtab
+	abx
+	ldx	0,x
+	stx	eptr
+	ldaa	#1
+	staa	idx
+ad_op:	ldx	eptr
+	ldd	0,x
+	std	gx
+	inx
+	inx
+	stx	eptr
+	ldaa	#1			; OPSTAT bit 5 = OP1
+	ldab	#6
+	subb	idx
+	beq	ad_bit
+ad_sh:	asla
+	decb
+	bne	ad_sh
+ad_bit:	clrb
+	bita	algops
+	beq	ad_off
+	comb
+ad_off:	stab	tmp			; $FF: reversed
+	ldab	idx
+	decb
+	ldaa	#7
+	mul
+	ldx	#digits
+	abx
+	stx	fptr
+	ldaa	#7
+	staa	hf
+ad_row:	ldx	fptr
+	ldaa	0,x
+	inx
+	stx	fptr
+	eora	tmp
+	asla				; 7 columns from the top
+	staa	num
+	ldaa	gx
+	psha
+ad_px:	asl	num
+	bcc	ad_nx
+	jsr	plot
+ad_nx:	inc	gx
+	pula
+	psha
+	adda	#7
+	cmpa	gx
+	bne	ad_px
+	pula
+	staa	gx
+	inc	gy
+	dec	hf
+	bne	ad_row
+	inc	idx
+	ldaa	idx
+	cmpa	#7
+	bne	ad_op
+	; lines across, then down
+ad_hz:	ldx	eptr
+	ldaa	0,x
+	inx
+	cmpa	#$FF
+	beq	ad_vt
+	bsr	ad_line
+ad_h1:	jsr	plot
+	inc	gx
+	dec	ghgt
+	bne	ad_h1
+	bra	ad_hz
+ad_vt:	stx	eptr
+	ldaa	0,x
+	cmpa	#$FF
+	beq	ad_end
+	inx
+	bsr	ad_line
+	jsr	vline
+	ldx	eptr
+	bra	ad_vt
+ad_line:
+	staa	gx
+	ldd	0,x
+	staa	gy
+	stab	ghgt
+	inx
+	inx
+	stx	eptr
+	rts
+ad_end:	ldd	#BMP+(3*40+11)*8
+	std	gdst
+	jmp	gshow
+
+; 7 x 7 with a margin, bit 6 = left
+digits:
+	fcb	0,$08,$18,$08,$08,$1C,0
+	fcb	0,$3C,$02,$1C,$20,$3E,0
+	fcb	0,$3C,$02,$1C,$02,$3C,0
+	fcb	0,$24,$24,$3E,$04,$04,0
+	fcb	0,$3E,$20,$3C,$02,$3C,0
+	fcb	0,$1C,$20,$3C,$22,$1C,0
+
+; ------------------------------------------------------ operator graphs
+; One operator is looked at per frame, and drawn again if what its graph
+; shows has changed.
+opgraph:
+	ldaa	gop
+	inca
+	cmpa	#6
+	bcs	og_op
+	clra
+og_op:	staa	gop
+	; what the graph is made of: a copy of it is kept in GKEYS
+	tst	opview
+	bne	og_ks
+	ldab	#21
+	mul
+	addd	#EDBUF
+	std	src
+	addd	#OP_RS
+	std	gptr			; rate scaling, kept as the 9th byte
+	ldaa	#8
+	bra	og_cmp
+og_ks:	ldab	#43
+	mul
+	addd	#FWCURVE
+	std	src
+	ldaa	gop
+	ldab	#21
+	mul
+	addd	#EDBUF+OP_BP		; the break point, as the 43rd
+	std	gptr
+	ldaa	#42
+og_cmp:	staa	cnt
+	ldaa	gop
+	ldab	#43
+	mul
+	addd	#GKEYS
+	std	dst
+	clr	tmp			; nonzero: changed
+og_lp:	bsr	og_byte
+	dec	cnt
+	bne	og_lp
+	ldx	gptr
+	stx	src
+	bsr	og_byte
+	ldab	gop
+	ldx	#opbits
+	abx
+	ldaa	0,x
+	bita	gdone
+	beq	og_draw
+	tst	tmp
+	beq	og_ret
+og_draw:
+	oraa	gdone
+	staa	gdone
+	ldd	#(GCOLS*8<<8)|4
+	jsr	gopen
+	tst	opview
+	bne	og_dk
+	jsr	egcurve
+	bra	og_show
+og_dk:	jsr	kscurve
+og_show:
+	ldab	gop
+	aslb
+	ldx	#gplace
+	abx
+	ldx	0,x
+	stx	gdst
+	jmp	gshow
+og_byte:
+	ldx	src
+	ldaa	0,x
+	inx
+	stx	src
+	ldx	dst
+	cmpa	0,x
+	beq	og_eq
+	staa	0,x
+	inc	tmp
+og_eq:	inx
+	stx	dst
+og_ret:	rts
+; by buffer index: OP6 first
+gplace:	fdb	gcell(18,20),gcell(18,0),gcell(13,20)
+	fdb	gcell(13,0),gcell(8,20),gcell(8,0)
+
+; dotted line down the graph at gx
+dots:	clr	gy
+do_lp:	jsr	plot
+	ldaa	gy
+	adda	#3
+	staa	gy
+	cmpa	#GBASE
+	bcs	do_lp
+	rts
+
+; Keyboard scaling: the firmware's own curve for this operator, output
+; level included: 43 groups of three notes, 2 * attenuation each. Two
+; pixels per group; the last group does not fit. Dots mark the break
+; point.
+kscurve:
+	jsr	gkey
+	ldab	42,x
+	addb	#17			; (break point + 20) / 3 - 1
+	clra
+kc_div:	subb	#3
+	bcs	kc_bp
+	inca
+	bra	kc_div
+kc_bp:	asla
+	staa	gx
+	bsr	dots
+	clr	gx
+	jsr	gkey
+	stx	eptr
+	ldab	0,x
+	bsr	kc_y
+	staa	gprev
+kc_lp:	ldx	eptr
+	ldab	0,x
+	inx
+	stx	eptr
+	bsr	kc_y
+	staa	gnow
+	ldab	gprev
+	staa	gprev
+	jsr	gspan			; A, B in either order
+	inc	gx
+	ldaa	gnow
+	tab
+	jsr	gspan
+	inc	gx
+	ldaa	gx
+	cmpa	#GCOLS*6
+	bne	kc_lp
+	rts
+; B = 2 * attenuation -> A = pixel row
+kc_y:	ldaa	#30
+	mul				; 0-29
+	inca
+	rts
+
+; X = this operator's copy in GKEYS
+gkey:	ldaa	gop
+	ldab	#43
+	mul
+	addd	#GKEYS
+	std	gptr
+	ldx	gptr
+	rts
+
+; vertical line at gx through rows A and B
+gspan:	cba
+	bls	sp_ok
+	psha
+	tba
+	pulb
+sp_ok:	staa	gy
+	sba
+	nega
+	inca
+	staa	ghgt
+	jmp	vline
+
+; Envelope: what the EGS does (sim/egs_model.py), for a note at C3 with the
+; output level left out. Levels are 24 bits, the EGS's 12-bit level first;
+; targets have only the top byte. A pixel column is STEPS steps; the
+; time scale sets how far one step goes. The key is released half way.
+STEPS	equ	8
+egcurve:
+	ldaa	#GCOLS*3
+	staa	gx
+	bsr	dots
+	jsr	gkey
+	stx	eptr
+	; rate scaling at C3: (RS * 13) >> 3
+	ldaa	8,x
+	ldab	#13
+	mul
+	lsrb
+	lsrb
+	lsrb
+	stab	tmp
+	clr	idx
+ec_set:	ldx	eptr			; q = rate * 164 >> 8, + rate scaling
+	ldaa	0,x
+	ldab	#164
+	mul
+	adda	tmp
+	cmpa	#63
+	bls	ec_q
+	ldaa	#63
+ec_q:	psha
+	ldab	4,x			; level -> top byte of the target
+	ldx	#lowlev
+	cmpb	#20
+	bcs	ec_low
+	ldaa	#99
+	sba
+	bra	ec_att
+ec_low:	abx
+	ldaa	0,x
+ec_att:	lsra
+	psha				; EG level register, 0-63
+	asla
+	asla
+	nega
+	adda	#240
+	tst	idx
+	bne	ec_fl
+	; an attack to level 0 waits less
+	pulb
+	pshb
+	stab	atk0
+ec_fl:	pulb
+	cmpb	#60			; 240 - 4 * 60 = 0: the floor
+	bcs	ec_t
+	ldaa	#1
+ec_t:	ldab	idx
+	ldx	#egtgt
+	abx
+	staa	0,x
+	pula
+	staa	egq-egtgt,x
+	ldx	eptr
+	inx
+	stx	eptr
+	inc	idx
+	ldaa	idx
+	cmpa	#4
+	bne	ec_set
+
+	clr	gx
+	ldd	#0
+	std	lev
+	staa	lev+2
+	staa	stage
+	bsr	newstage
+ec_col:	ldaa	gx
+	cmpa	#GCOLS*3
+	bne	ec_run
+	ldaa	#3			; key off
+	staa	stage
+	bsr	newstage
+ec_run:	ldaa	lev
+	staa	ghi			; range of this column
+	staa	glo
+	ldaa	#STEPS
+	staa	cnt
+ec_st:	jsr	eg_step
+	ldaa	lev
+	cmpa	ghi
+	bls	ec_nh
+	staa	ghi
+ec_nh:	cmpa	glo
+	bcc	ec_nl
+	staa	glo
+ec_nl:	dec	cnt
+	bne	ec_st
+	ldab	ghi
+	bsr	eg_y
+	psha
+	ldab	glo
+	bsr	eg_y
+	pulb
+	jsr	gspan
+	inc	gx
+	ldaa	gx
+	cmpa	#GCOLS*6
+	bne	ec_col
+	rts
+; B = top byte of a level, 0-240 -> A = pixel row 30-1
+eg_y:	ldaa	#31
+	mul
+	nega
+	adda	#GBASE
+	rts
+
+; start stage: its target and speed; a stage that is already there waits
+newstage:
+	ldab	stage
+	ldx	#egtgt
+	abx
+	ldaa	0,x
+	staa	tgt
+	ldab	egq-egtgt,x
+	; step = (4 + q & 3) * 66 << (q >> 2) + time scale - 3
+	tba
+	lsra
+	lsra
+	adda	tscale
+	staa	tmp
+	andb	#3
+	addb	#4
+	ldaa	#66
+	mul
+	std	spd+1
+	clr	spd
+	ldaa	tmp
+	suba	#3
+	beq	ns_hold
+	bcc	ns_up
+ns_dn:	lsr	spd+1
+	ror	spd+2
+	inca
+	bne	ns_dn
+	bra	ns_hold
+ns_up:	asl	spd+2
+	rol	spd+1
+	rol	spd
+	bcs	ns_max
+	deca
+	bne	ns_up
+	bra	ns_hold
+ns_max:	ldd	#$FFFF
+	std	spd
+	stab	spd+2
+ns_hold:
+	ldd	#0
+	std	held
+	staa	held+2
+	clr	hold
+	ldaa	tgt
+	cmpa	lev
+	bne	ns_atk
+	ldd	lev+1
+	bne	ns_atk
+	inc	hold
+ns_atk:	tst	stage
+	bne	ns_end
+	ldaa	atk0
+	cmpa	#63
+	bne	ns_end
+	ldaa	#2
+	staa	hold
+ns_end:	rts
+
+eg_step:
+	ldaa	stage
+	cmpa	#3
+	bcs	es_go
+	bne	ns_end			; finished
+	ldaa	gx			; stage 4 waits for the release
+	cmpa	#GCOLS*3
+	bcs	ns_end
+es_go:	ldaa	hold
+	beq	es_mv
+	ldd	held+1
+	addd	spd+1
+	std	held+1
+	ldab	held
+	adcb	spd
+	stab	held
+	bcs	es_adv
+	ldaa	hold			; 431 units, or 22 before a silent attack
+	deca
+	bne	es_h22
+	ldd	held
+	subd	#$1AF0
+	bcc	es_adv
+	rts
+es_h22:	ldd	held
+	subd	#$0160
+	bcc	es_adv
+	rts
+es_mv:	ldaa	lev
+	cmpa	tgt
+	bcs	es_rise
+	ldd	lev+1
+	subd	spd+1
+	std	lev+1
+	ldab	lev
+	sbcb	spd
+	stab	lev
+	bcs	es_hit
+	cmpb	tgt
+	bcs	es_hit
+	bne	ns_end
+	ldd	lev+1
+	bne	ns_end
+es_hit:	ldaa	tgt
+	staa	lev
+	ldd	#0
+	std	lev+1
+es_adv:	inc	stage
+	ldaa	stage
+	cmpa	#4
+	beq	ns_end
+	jmp	newstage
+	; attack: at least 1716, then 17 - level / 256 steps at a time
+es_rise:
+	ldd	lev
+	subd	#$6B40
+	bcc	es_fac
+	ldd	#$6B40
+	std	lev
+	clr	lev+2
+es_fac:	ldab	lev
+	lsrb
+	lsrb
+	lsrb
+	lsrb
+	negb
+	addb	#17
+	stab	tmp
+es_add:	ldd	lev+1
+	addd	spd+1
+	std	lev+1
+	ldab	lev
+	adcb	spd
+	stab	lev
+	bcs	es_hit
+	cmpb	tgt
+	bcc	es_hit
+	dec	tmp
+	bne	es_add
+	rts
+
+; attenuation of EG levels 0-19; from 20 on it is 99 - level
+lowlev:	fcb	127,122,118,114,110,107,104,102,100,98
+	fcb	96,94,92,90,88,86,85,84,82,81
+
+; -------------------------------------------- Edit page, graph view
+; gfield: B = field -> X = its record in the graph view (6 bytes)
+gfield:	ldx	#gfl_EG
+	tst	opview
+	beq	gl_v
+	ldx	#gfl_KS
+gl_v:	ldaa	#6
+	pshx
+	mul
+	std	gptr
+	pula
+	pulb
+	addd	gptr
+	std	gptr
+	ldx	gptr
+	rts
+
+; readout: the operators' fourth rows: the parameter that the firmware has
+; selected, and the one the editor is heading for
+readouts:
+	ldaa	#A_VAL
+	staa	attr
+	ldx	#gplace
+ro_clr:	ldd	0,x			; graphics address -> cell address
+	lsrd
+	lsrd
+	addd	#SCR-(BMP/4)+(120+GCOLS)*2
+	inx
+	inx
+	pshx
+	std	gptr
+	ldx	gptr
+	ldab	#6
+	stab	cnt
+	clra
+	ldab	#A_VAL
+ro_sp:	std	0,x
+	inx
+	inx
+	dec	cnt
+	bne	ro_sp
+	pulx
+	cpx	#gplace+12
+	bne	ro_clr
+	ldab	fwfld
+	bsr	ro_one
+	tst	want
+	beq	ro_end
+	ldab	target
+ro_one:	cmpb	#$FF
+	beq	ro_end
+	tst	opview			; block B and no field have none
+	bne	ro_ks
+	cmpb	#BLOCKB_EG
+	bcc	ro_end
+	bra	ro_go
+ro_ks:	cmpb	#BLOCKB_KS
+	bcc	ro_end
+ro_go:	bsr	gfield
+	ldab	4,x
+	cmpb	#$FF
+	beq	ro_end
+	stab	hf
+	ldaa	5,x
+	staa	arg
+	ldd	2,x
+	std	v16
+	ldx	0,x
+	stx	src
+	; the name is at the left end of the six cells
+	ldd	src
+	subd	#SCR
+	lsrd
+ro_mod:	subd	#20			; column within the block
+	bcc	ro_mod
+	addb	#20
+	subb	#GCOLS
+	aslb
+	stab	tmp
+	ldd	src
+	subb	tmp
+	sbca	#0
+	std	dst
+	ldaa	#A_LBL
+	staa	attr
+	ldaa	v16
+	jsr	putc
+	ldaa	v16+1
+	jsr	putc
+	ldaa	#A_VAL
+	staa	attr
+	ldx	src
+	stx	dst
+	ldab	hf
+	aslb
+	ldx	#fmt_tab
+	abx
+	ldx	0,x
+	jmp	0,x
+ro_end:	rts
+
+; pixel x -> cell * 8, bit
+pixtab:
+	fcb	0,$20,0,$10,0,$08,0,$04,0,$02,0,$01
+	fcb	8,$20,8,$10,8,$08,8,$04,8,$02,8,$01
+	fcb	16,$20,16,$10,16,$08,16,$04,16,$02,16,$01
+	fcb	24,$20,24,$10,24,$08,24,$04,24,$02,24,$01
+	fcb	32,$20,32,$10,32,$08,32,$04,32,$02,32,$01
+	fcb	40,$20,40,$10,40,$08,40,$04,40,$02,40,$01
+	fcb	48,$20,48,$10,48,$08,48,$04,48,$02,48,$01
+	fcb	56,$20,56,$10,56,$08,56,$04,56,$02,56,$01
+	fcb	64,$20,64,$10,64,$08,64,$04,64,$02,64,$01
+	fcb	72,$20,72,$10,72,$08,72,$04,72,$02,72,$01
+	fcb	80,$20,80,$10,80,$08,80,$04,80,$02,80,$01
+	fcb	88,$20,88,$10,88,$08,88,$04,88,$02,88,$01
+	fcb	96,$20,96,$10,96,$08,96,$04,96,$02,96,$01
+	fcb	104,$20,104,$10,104,$08,104,$04,104,$02,104,$01
 
 ; help line (row 24): the firmware's mode, or the edit button selected,
 ; e.g. "E21 EG Rate     3 OP2"
@@ -1915,13 +2836,33 @@ t_edhd:
 	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP
-	fcc	"Arrows  - = value  PgDn/Up 10  1-6 OP"
+	fcc	"Arrows - = PgDn/Up 10  1-6 OP  F4 Graph"
 	fcb	0
 	fdb	pos(24,24)		; the live help line uses cells 1-23
 	fcb	A_HELP
 	fcc	"F2 PEG F3 Scale"
 	fcb	0
 	fdb	0
+
+t_time:
+	fdb	pos(7,20)
+	fcb	A_LBL
+	fcc	"T/Y Width"
+	fcb	0
+	fdb	0
+s_times:
+	fcc	"0.5 s"
+	fcb	0
+	fcc	"1 s  "
+	fcb	0
+	fcc	"2 s  "
+	fcb	0
+	fcc	"4 s  "
+	fcb	0
+	fcc	"8 s  "
+	fcb	0
+	fcc	"16 s "
+	fcb	0
 
 t_func:
 	fdb	pos(2,0)
