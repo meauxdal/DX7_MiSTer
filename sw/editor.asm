@@ -2122,8 +2122,8 @@ sp_ok:	staa	gy
 	staa	ghgt
 	jmp	vline
 
-; Envelope: what the EGS does (sim/egs_model.py), for a note at C3 with the
-; output level left out. Levels are 24 bits, the EGS's 12-bit level first;
+; Envelope: what the EGS does (sim/egs_model.py), for a note at C3 and
+; output level 99. Levels are 24 bits, the EGS's 12-bit level first;
 ; targets have only the top byte. A pixel column is STEPS steps; the
 ; time scale sets how far one step goes. The key is released half way.
 STEPS	equ	8

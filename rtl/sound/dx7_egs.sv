@@ -37,7 +37,7 @@ module dx7_egs (
 	localparam logic signed [16:0] FIXED_BIAS = 17'sd1024;
 
 	// Envelope constants, Q8 log2 levels (see sim/egs_model.py)
-	localparam logic [11:0] LEVEL_TOP = 12'd3840;  // L 99, TL <= 4
+	localparam logic [11:0] LEVEL_TOP = 12'd4080;  // L 99, TL 0
 	localparam logic [11:0] LEVEL_MIN = 12'd16;
 	localparam logic [11:0] JUMP      = 12'd1716;  // attack starts here
 	localparam logic [26:0] HOLD      = 27'(431) << 18; // equal levels

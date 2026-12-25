@@ -159,7 +159,7 @@ def envelope(params, seconds):
     """Rows covered in every column, from the EGS model at C3."""
     e = Egs()
     e.voice_pitch[0] = (15 + 13) << 8
-    e.total_level[0] = 0
+    e.total_level[0] = 15           # output level 99, no velocity
     e.rate_scale[0] = params[8]
     for i in range(4):
         e.eg_rate[i] = params[i] * 164 >> 8

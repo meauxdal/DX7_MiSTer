@@ -26,8 +26,10 @@ Our assumptions (no published source; to check against the TX7):
   - Phase accumulator 22 bits (the test mode's low-bit window is 1024 times
     faster, which fits 22 bits); sine index = phase[21:10] + modulation.
   - Modulation is added at the sine index LSB, so a full-scale operator
-    (16383) swings 4 cycles. With TL99 about one octave under the EC top
-    this gives the 2-cycle peak that Dexed's measured levels imply.
+    (16383) swings 4 cycles. Output level 99 (TL 15, EC 3840) then gives
+    the 2-cycle peak that Dexed's measured levels imply. The TX7's feedback
+    and its modulation at levels 80-99 fit within 0.2 octaves; lower levels
+    have an open EGS level error (docs/DAC_PLAN.md).
   - Feedback = (F0 + F1) >> (9 - FBL), FBL 0 = none (shifter 0-6 on die).
   - EC = level, 4095 loudest, Q8 log2; COM subtracts round(16*log2(n)) << 4
     and clamps at 0; attenuation = logsin + (4095 - EC) * 4, Q10.

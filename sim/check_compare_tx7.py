@@ -86,7 +86,7 @@ def voice(s, note, n, cfg, rnd):
     phase = (start + inc * k & 0x3FFFFF) >> 10
 
     def ec(level):
-        return 3840 - 16 * (2 * (99 - level) + 15)
+        return 4080 - 16 * (2 * (99 - level) + 15)
 
     if s["section"][0] == "6":                  # stand-in: decaying sine
         return op(phase, np.maximum(ec(95) - k * 600 // n, 0))

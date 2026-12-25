@@ -19,7 +19,10 @@ Sources for the envelope (no datasheet exists):
     attenuation in 16ths of a Q8 octave, clamped >= 4, $FF = operator off.
   - Envelope shape from Raph Levien's measurements (Dexed msfa env.cc):
     level is Q8 log2 gain; target = (L << 6) + outlevel - 4256 there,
-    which in firmware units is 3840 - 64 * Leg - 16 * TL, floor 16;
+    which in firmware units is 4080 - 64 * Leg - 16 * TL, floor 16: output
+    level 99 without velocity is 3840 there and TL 15 here. 4080 - 16 * TL
+    is the inverted register, so $FF comes out as silence. The TX7's slow
+    decay, modulation and feedback agree (docs/DAC_PLAN.md);
     rate q gives a 44.1 kHz step of (4 + q % 4) << (q / 4 + 2) in Q24;
     rising stages first jump to 1716 and move by (17 - level / 256) steps;
     stages whose target equals the current level hold instead of moving.
@@ -49,7 +52,7 @@ how). It lowers EC only, not the envelope state.
 import random
 import sys
 
-TOP, FLOOR, JUMP = 3840, 16, 1716
+TOP, FLOOR, JUMP = 4080, 16, 1716
 HOLD, HOLD_ATK = 431 << 18, 22 << 18
 M27 = (1 << 27) - 1
 RATIO_BIAS, FIXED_BIAS = 960, 1024  # see the F comment in dx7_egs.sv

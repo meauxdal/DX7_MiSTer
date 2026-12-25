@@ -47,7 +47,7 @@ The TX7 uses the same component values here, so a TX7 recording can check this f
 - **Filter on:** the voices play as evenly spaced slots at 785.5 kHz, the two holds are summed and the filter runs at that rate. Even and odd voices alternate between the holds. The SH1/SH2 question changes only details far above the audio band.
 - **Filter off:** the sum of 16 voices per sample, with the volume steps applied. Both paths have the same pass-band level (0.03 dB apart at 1 kHz).
 - One shared multiplier runs one first-order and two second-order sections in 27 of about 64 clocks per slot. The filter is within 0.05 dB of the IC54 circuit up to 20 kHz. Drop the option first if resources ever run short; the 2026-12-24 build uses 35% of ALMs and 37% of DSP blocks.
-- The hardware averages the voices, so 16 full-scale voices do not clip. The DAC output has room for that too, at the same level as before. Only the final 16-bit output clips, after Volume boost, from about half of that maximum.
+- The hardware averages the voices, so 16 full-scale voices do not clip. The DAC output has room for that too. Only the final 16-bit output clips, after Volume boost, from about half of that maximum.
 - Not modelled: resistor tolerance, DAC settling and noise (no source gives values, so they wait for recordings), the small RC poles around the op-amps (0.1 dB at 16 kHz) and the coupling capacitors (a high-pass near 16 Hz).
 
 ## TX7 recording
@@ -98,10 +98,26 @@ Any one of the three is enough, so the TX7 can be checked against our models bef
 
 The last two only affect the factory voices in section 6. The core runs the DX7's firmware and keeps its behaviour, so allow for them when comparing that section.
 
-### Operator levels in the recording
+### Operator level: the EGS top is 4080
 
-Operator levels 90 to 40 are 0.5, 1.0, 0.5, 2.0, 2.3 and 2.9 dB louder against level 99 than our EGS model, although the registers are the same. The modulators in the modulation test use the same levels. Taking these errors out of their readings turns +0.97 to +1.34 octaves into 0.98 +- 0.07, so the errors are real EGS levels, and modulation is one bit deeper than our OPS model.
+Our EGS model was 240 units (0.94 octaves, 5.6 dB) too quiet until 2026-12-25. Dexed puts output level 99 without velocity at 3840. We had taken that for total level 0, but the firmware writes 15 there. The top is therefore 3840 + 16 x 15 = 4080, which makes the level the inverted total level register times 16, with $FF as silence.
 
-Likely cause, not proven: at rate 99 the attack steps past its target and stays there, where our model stops exactly on it. One step is about 1 dB near level 99 and about 3.5 dB near level 40, which fits the size, sign and unevenness of the errors, but our step formula does not reproduce the individual values. A recording with a slow attack would settle it: the steps are then tiny, and the levels should fall on the model's line.
+Three independent parts of the TX7 recording agree. "Before" and "after" are what `compare_tx7.py` gives with the top at 3840 and 4080:
+
+| Reading | Before | After |
+|---|---|---|
+| Modulation depth at level 99, 90, 80 | +0.97, +1.03, +1.06 octaves | +0.03, +0.09, +0.12 |
+| Feedback 4, 5, 6, 7 | +0.88, +0.91, +0.94, +1.00 octaves | -0.06, -0.03, 0.00, +0.06 |
+| Slow decay, 72 dB down, distance from a straight line (TX7: -2.4 dB) | -7.1 dB | -3.2 dB |
+
+The decay rules out deeper modulation inside the OPS as the explanation: it has no modulation, and the TX7 still plays cleanly where our operator had already rounded to silence. The OPS widths assumed in `sim/ops_model.py` stay as they are.
+
+Notes are 5.6 dB louder than before at the same Volume boost. A voice at level 99 uses half of the operator's range, so 16 of them only reach the 16-bit limit if all their peaks line up.
+
+### Operator levels below 99
+
+Still open. Operator levels 90 to 40 are 0.5, 1.0, 0.5, 2.0, 2.3 and 2.9 dB louder against level 99 than our EGS model, although the registers are the same. The modulators in the modulation test use the same levels, and what is left of their errors matches within 0.05 octaves, except at level 70 (0.28 octaves against 0.09). So these are real EGS levels, not a fault of the measurement.
+
+A possible cause, not proven: at rate 99 the attack steps past its target and stays there, where our model stops exactly on it. One step is about 0.7 dB near level 99 and about 3.3 dB near level 40, which fits the size and sign of the errors, but our step formula does not reproduce the individual values. A recording with a slow attack would settle it: the steps are then tiny, and the levels should fall on the model's line.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
