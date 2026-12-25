@@ -59,7 +59,7 @@ def field(r, c, width, button, op=None, sub=(0, 0)):
 
 
 # ---------------------------------------------------------------- block A
-# Cells 11-19 of rows 3-7 hold the algorithm diagram.
+# Cells 11-19 of rows 2-7 hold the algorithm diagram (gen_ed_alg.py).
 value(3, 0, F_NAME, 145)
 label(4, 0, "Alg")
 value(4, 4, F_ALG, 134, button=6)
@@ -315,6 +315,8 @@ def main():
 
     # One complete field table per view: shared fields, then the operator
     # view's (from OPFIELDS), then block B's (from BLOCKB_EG / BLOCKB_KS).
+    alg, = (k for k, f in enumerate(common[2]) if f[3] == 6)
+    w(f"ALGFIELD\tequ\t{alg}")
     w(f"OPFIELDS\tequ\t{len(common[2])}")
     w(f"EGSTEP\tequ\t{len(op_eg[2]) // 6}")
     w(f"KSSTEP\tequ\t{len(op_ks[2]) // 6}")

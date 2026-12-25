@@ -118,6 +118,8 @@ A_OPON	equ	(BLACK<<4)|DYELLOW	; operator title, on
 A_OPOFF	equ	(WHITE<<4)|LBLUE	; operator title, off
 
 A_GRAPH	equ	(LYELLOW<<4)|BLACK	; operator graphs
+A_ALG	equ	(DYELLOW<<4)|DBLUE	; algorithm diagram
+A_ALGCUR equ	(MRED<<4)|DBLUE		; while the algorithm is being edited
 
 ; the graphs in the operator blocks
 GCOLS	equ	14			; cells wide (6 pixels each), 4 high
@@ -199,6 +201,7 @@ gdone	rmb	1			; operators drawn, bit 0 = OP6
 algdone	rmb	1			; nonzero: the diagram is drawn
 algno	rmb	1			; and shows this algorithm
 algops	rmb	1			; with these operators on
+algattr	rmb	1			; its colours, 0: not set yet
 gprev	rmb	1
 gnow	rmb	1
 ghi	rmb	1			; level range in a column
@@ -231,6 +234,7 @@ reset:
 	clr	graph
 	clr	gop
 	clr	algdone
+	clr	algattr
 	clr	gdone
 	ldaa	#2			; 2 s
 	staa	tscale
@@ -1342,6 +1346,7 @@ ctrlfields:
 ; ------------------------------------------------------------ Edit page
 edit_draw:
 	jsr	algdraw
+	jsr	algcolor
 	ldx	#ev_edit
 	bsr	edit_values
 	tst	graph
@@ -1787,7 +1792,8 @@ gs_lp:	ldx	gptr
 	bne	gs_row
 	rts
 
-; gforget: clear the graphics memory; everything is to be drawn again
+; gforget: clear the graphics memory; everything is to be drawn again and
+; the diagram coloured again
 gforget:
 	ldx	#BMP
 	ldd	#0
@@ -1797,6 +1803,7 @@ gf_lp:	std	0,x
 	cpx	#BMP+$2000
 	bne	gf_lp
 	staa	algdone
+	staa	algattr
 	staa	gdone
 	rts
 
@@ -1817,7 +1824,7 @@ algdraw:
 ad_go:	staa	algno
 	stab	algops
 	inc	algdone
-	ldd	#(72<<8)|5
+	ldd	#((ALGCOLS*8)<<8)|ALGROWS
 	jsr	gopen
 	ldab	algno
 	aslb
@@ -1911,9 +1918,35 @@ ad_line:
 	inx
 	stx	eptr
 	rts
-ad_end:	ldd	#BMP+(3*40+11)*8
+ad_end:	ldd	#BMP+ALGPOS*8
 	std	gdst
 	jmp	gshow
+
+; yellow, or red like the cursor while the firmware has Alg selected
+algcolor:
+	ldab	#A_ALG
+	ldaa	fwfld
+	cmpa	#ALGFIELD
+	bne	ac_new
+	ldab	#A_ALGCUR
+ac_new:	cmpb	algattr
+	beq	ac_end
+	stab	algattr
+	ldx	#SCR+ALGPOS*2
+	ldaa	#ALGROWS
+	staa	hf
+ac_row:	ldaa	#ALGCOLS
+ac_lp:	stab	1,x
+	inx
+	inx
+	deca
+	bne	ac_lp
+	ldab	#(40-ALGCOLS)*2
+	abx
+	ldab	algattr
+	dec	hf
+	bne	ac_row
+ac_end:	rts
 
 ; 7 x 7 with a margin, bit 6 = left
 digits:

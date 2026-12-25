@@ -5,7 +5,7 @@
 """Check the Edit page's graphics.
 
   diagram  all 32 algorithms and operators switched off, pixel by pixel
-           against tools/gen_ed_alg.py
+           against tools/gen_ed_alg.py; centred, and red while Alg is edited
   eg       envelope graphs against egs_model.py, every time scale
   scaling  scaling graphs against the curves Yamaha v1.8 computes, and
            those against the published formula
@@ -112,10 +112,47 @@ def check_diagram():
         b.ram[EDIT + 134] = number - 1
         b.ram[0x109B] = on
         run(b, ed, .12)
-        got = ed.pixels(3, 11, 5, 9)
+        got = ed.pixels(gen_ed_alg.ROW, gen_ed_alg.COL,
+                        gen_ed_alg.ROWS, gen_ed_alg.COLS)
         assert got == diagram(number, on), (
             number, on, "\n".join(got))
-    print("PASS: 32 algorithm diagrams, operators on and off")
+        if on == 0x3F:
+            above = next(y for y, r in enumerate(got) if "#" in r)
+            below = next(y for y, r in enumerate(got[::-1]) if "#" in r)
+            assert abs(above - below) <= 1, (number, above, below)
+            # algorithm 1 is one of the tallest: it must clear both edges
+            assert above >= 4 and below >= 4, (number, above, below)
+    print("PASS: 32 algorithm diagrams, operators on and off, centred")
+
+    def colours():
+        return {ed.attr_at(gen_ed_alg.ROW + r, gen_ed_alg.COL + c)
+                for r in range(gen_ed_alg.ROWS)
+                for c in range(gen_ed_alg.COLS)}
+
+    def around():
+        return [ed.attr_at(r, c) for r in range(2, 9) for c in range(40)
+                if not (r < 8 and 11 <= c < 20)]
+
+    for parameter, want in ((7, 0xA4), (6, 0x84), (30, 0xA4), (6, 0x84)):
+        b.ram[0x10A3] = parameter
+        run(b, ed, .1)
+        assert colours() == {want}, (parameter, colours())
+        if parameter == 6:                  # as is the number, once drawn
+            for _ in range(50):
+                if ed.attr_at(4, 4) == 0xF8:
+                    break
+                run(b, ed, .001)
+            assert ed.attr_at(4, 4) == 0xF8, "no cursor on Alg"
+        assert not {0xA4, 0x84} & set(around()), "colour outside the diagram"
+    b.ram[0x10A1] = 0                       # not editing at all
+    run(b, ed, .1)
+    b.ram[0x10A1] = 1
+    b.ram[0x10A3] = 7
+    run(b, ed, .1)
+    tap(b, ed, "F4")                        # a new layout keeps the colour
+    run(b, ed, .2)
+    assert colours() == {0xA4}, colours()
+    print("PASS: the diagram is yellow, and red while Alg is edited")
 
 
 def envelope(params, seconds):

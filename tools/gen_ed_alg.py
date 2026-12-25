@@ -6,9 +6,9 @@
 
 Which operator modulates which, the carriers and the feedback loops are
 read out of the OPS's algorithm ROM (rtl/mem/ops_alg.hex), so the picture
-always shows what dx7_ops.sv plays. Each diagram fits WIDTH x HEIGHT
-pixels: 7 x 7 boxes, carriers in the bottom row joined by a line, the
-modulators above them, and a bracket on the right of the feedback loop.
+always shows what dx7_ops.sv plays. Each diagram is centred in WIDTH x
+HEIGHT pixels: 7 x 7 boxes, carriers in the bottom row joined by a line,
+the modulators above them, and a bracket on the right of the feedback loop.
 
 gen_ed_edit.py writes them into the editor's tables with asm(). Run alone
 it draws all 32 as text.
@@ -16,7 +16,9 @@ it draws all 32 as text.
 import os
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-WIDTH, HEIGHT = 54, 40          # 9 x 5 cells
+ROW, COL = 2, 11                # first cell on the Edit page
+ROWS, COLS = 6, 9               # cells: all between title and operators
+WIDTH, HEIGHT = COLS * 6, ROWS * 8
 BOX, PITCH, STEP = 7, 8, 10     # box size, column and row spacing
 LOOP = 3                        # room for the feedback bracket
 
@@ -88,7 +90,11 @@ def layout(number):
     right = max(right, x[dst] + BOX + LOOP)
     left = (WIDTH - right) // 2
     assert left >= 0
-    base = HEIGHT - 3 - BOX     # a blank line at the bottom
+    # the boxes and the line that joins the carriers, two pixels below
+    high = STEP * max(depth.values()) + BOX + 2
+    assert high <= HEIGHT
+    base = (HEIGHT - high) // 2 + high - 2 - BOX
+    foot = base + BOX
     box = {o: (x[o] + left, base - STEP * depth[o]) for o in x}
 
     across, down = [], []
@@ -110,11 +116,11 @@ def layout(number):
         down += [(box[m][0] + mid, y, 1) for m in group]
         down += [(box[t][0] + mid, y + 2, 1) for t in to]
     xs = [box[c][0] + mid for c in carriers]
-    down += [(v, HEIGHT - 3, 1) for v in xs]
+    down += [(v, foot, 1) for v in xs]
     if len(xs) > 1:
-        across.append((xs[0], HEIGHT - 2, xs[-1] - xs[0] + 1))
+        across.append((xs[0], foot + 1, xs[-1] - xs[0] + 1))
     else:
-        down[-1] = (xs[0], HEIGHT - 3, 2)
+        down[-1] = (xs[0], foot, 2)
 
     bx = box[dst][0] + BOX
     top, end = box[dst][1] + 1, box[src][1] + BOX - 2
@@ -127,6 +133,9 @@ def asm(w):
     """The tables: per algorithm x, y of operators 1-6, then the lines
     across and the lines down, each list ending with $FF."""
     names = {}
+    w(f"ALGPOS\tequ\t{ROW * 40 + COL}\t\t; first cell")
+    w(f"ALGROWS\tequ\t{ROWS}")
+    w(f"ALGCOLS\tequ\t{COLS}")
     w("algtab:")
     body = []
     for n in range(1, 33):
