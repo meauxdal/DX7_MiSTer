@@ -10,7 +10,7 @@ buffer, every note must start and stop one EGS voice, and the sine
 sections must reach the EGS as the frequencies in the cue sheet. Waits
 longer than GAP are cut short, so this checks events, not real time. The
 factory voices are compared with the firmware's own unpacking. It runs DX7
-firmware; the TX7's own firmware is not covered.
+firmware; check_tx7_firmware.py compares that with the TX7's own.
 
 The file is cut at voice dumps into parts that run side by side, each on a
 freshly booted board.

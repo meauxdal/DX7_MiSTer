@@ -52,7 +52,7 @@ The TX7 uses the same component values here, so a TX7 recording can check this f
 
 ## TX7 recording
 
-`python tools/make_tx7_test.py` writes `tx7_test.mid` (7:35), `tx7_level.mid` (0:40) and a cue sheet with the start time of every step to `sim/out/tx7`. It needs `rom/DX7-ROM1A.syx`. The factory voices end up in the MIDI file, so it stays out of Git. `python sim/check_tx7_midi.py` plays both files into the v1.8 firmware model and checks voices, notes and pitch. The TX7's own firmware has not been tested with them.
+`python tools/make_tx7_test.py` writes `tx7_test.mid` (7:35), `tx7_level.mid` (0:40) and a cue sheet with the start time of every step to `sim/out/tx7`. It needs `rom/DX7-ROM1A.syx`. The factory voices end up in the MIDI file, so it stays out of Git. `python sim/check_tx7_midi.py` plays both files into the v1.8 firmware model and checks voices, notes and pitch. `python sim/check_tx7_firmware.py` (about a minute) plays the same voices into the TX7's v1.4 firmware as well and compares what the two write to the chips.
 
 | Section | For |
 |---|---|
@@ -87,5 +87,21 @@ Any one of the three is enough, so the TX7 can be checked against our models bef
 - **Feedback near +2.56 octaves** in every step would mean something else: that algorithm 32's level cut (COM) does not reach the fed back signal. Our model says it does, which nothing we have confirms.
 - **Images** need a recording above 50 kHz; 96 kHz shows them up to 47 kHz. They also give the OPS sample rate.
 - A warning about note timing means a dropout or a missed note. Record again.
+
+### TX7 firmware against DX7 firmware
+
+`check_tx7_firmware.py` answers which differences in the recording belong to the TX7 only (2026-12-25):
+
+- **Sections 0 to 5 and 7: none.** Both firmwares write the same operator, voice pitch, total level and OPS registers in every step compared (39; only every 8th step of the long sections). What the recording shows there comes from the chips or the analogue side, so chip corrections apply to the DX7.
+- **Velocity.** The TX7 has a table with an entry for every MIDI velocity; the DX7 works in steps of 4. At sensitivity 7 the TX7 is up to 2.6 dB louder at velocities 24 to 96, up to 1.5 dB quieter at 100 to 120, and 21 dB quieter at velocity 1.
+- **Keyboard scaling.** The TX7 puts breakpoints one semitone higher, which moves some notes to the next step of the curve.
+
+The last two only affect the factory voices in section 6. The core runs the DX7's firmware and keeps its behaviour, so allow for them when comparing that section.
+
+### Operator levels in the recording
+
+Operator levels 90 to 40 are 0.5, 1.0, 0.5, 2.0, 2.3 and 2.9 dB louder against level 99 than our EGS model, although the registers are the same. The modulators in the modulation test use the same levels. Taking these errors out of their readings turns +0.97 to +1.34 octaves into 0.98 +- 0.07, so the errors are real EGS levels, and modulation is one bit deeper than our OPS model.
+
+Likely cause, not proven: at rate 99 the attack steps past its target and stays there, where our model stops exactly on it. One step is about 1 dB near level 99 and about 3.5 dB near level 40, which fits the size, sign and unevenness of the errors, but our step formula does not reproduce the individual values. A recording with a slow attack would settle it: the steps are then tiny, and the levels should fall on the model's line.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
