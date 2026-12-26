@@ -40,6 +40,7 @@ module hd6303 #(
 	input  logic [4:0]  p2_in,       // P22 = SCI clock, P23 = RX
 	output logic [4:0]  p2_out,      // P24 = TX when TE is set
 	output logic [4:0]  p2_ddr,
+	output wire         sci_rx_full, // unread byte in the receive data register
 
 	output logic [15:0] dbg_pc,      // address of the current op code
 	output logic        dbg_fetch    // current cycle ends an instruction
@@ -177,6 +178,7 @@ module hd6303 #(
 	logic       rx_s;
 	wire        sclk_rise = sclk_s[1] && !sclk_s[2];
 	logic       rx_act;
+	assign sci_rx_full = trcsr[7];
 	logic [2:0] rx_ph;
 	logic [3:0] rx_bit;
 	logic [7:0] rx_sh;

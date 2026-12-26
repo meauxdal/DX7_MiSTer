@@ -75,6 +75,7 @@ module dx7_main (
 
 	input  logic        midi_in,
 	output logic        midi_out,
+	output wire         midi_rx_full,
 
 	// LCD and LEDs for the video renderer
 	input  logic [6:0]  lcd_dd_a,
@@ -119,6 +120,7 @@ module dx7_main (
 		.irq1(~ready_n), .nmi(1'b0),
 		.p1_in(sub_data), .p1_out(p1_out), .p1_ddr(p1_ddr),
 		.p2_in(p2_in), .p2_out(p2_out), .p2_ddr(p2_ddr),
+		.sci_rx_full(midi_rx_full),
 		.dbg_pc(dbg_pc), .dbg_fetch()
 	);
 

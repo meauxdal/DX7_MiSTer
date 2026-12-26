@@ -83,6 +83,8 @@ localparam CONF_STR = {
 	"P1O[11],Test tone,Off,On;",
 	"P2,MIDI;",
 	"P2-;",
+	"P2F3,MID,Play MIDI file;",
+	"P2R[21],Stop playback;",
 	"P2F1,SYXBINROM,Send as MIDI;",
 	"P2O[10],User port MIDI in,Off,On;",
 	"-;",
@@ -307,14 +309,33 @@ wire reset = |reset_cnt;
 ///////////////////////   MIDI   /////////////////////////////////
 
 // MIDI in: HPS UART (MidiLink), AND-merged with a MIDI receiver on
-// USER_IN[0] if enabled and with the OSD voice file player. MIDI out is
-// the CPU's SCI transmitter.
+// USER_IN[0] if enabled and with the OSD voice file player. While a MIDI
+// song owns the serial input, route only its bytes to the firmware.
 wire syx_tx, syx_busy;
-wire midi_rx = UART_RXD & (status[10] ? USER_IN[0] : 1'b1) & (!syx_busy || syx_tx);
-wire midi_tx;
+wire song_tx, song_busy;
+wire midi_rx = song_busy ? song_tx :
+               UART_RXD & (status[10] ? USER_IN[0] : 1'b1) & (!syx_busy || syx_tx);
+wire midi_tx, midi_rx_full;
 assign UART_TXD = midi_tx;
 
 wire f1_dl = ioctl_download && ioctl_index[5:0] == 6'd1;
+wire f3_dl = ioctl_download && ioctl_index[5:0] == 6'd3;
+
+logic [5:0] midi_us_div = 0;
+logic [63:0] midi_us = 0;
+always_ff @(posedge clk_sys) begin
+	if (midi_us_div == 6'd49) begin
+		midi_us_div <= 0;
+		midi_us <= midi_us + 1'b1;
+	end else midi_us_div <= midi_us_div + 1'b1;
+end
+
+midi_file song (
+	.clk(clk_sys), .reset(reset), .now_us(midi_us),
+	.dl(f3_dl), .wr(ioctl_wr), .addr(ioctl_addr), .data(ioctl_dout),
+	.stop(status[21]), .blocked(f1_dl || syx_busy), .rx_full(midi_rx_full),
+	.tx(song_tx), .busy(song_busy)
+);
 
 syx_stream syx
 (
@@ -322,7 +343,7 @@ syx_stream syx
 	.dl(f1_dl), .raw(ioctl_index[7:6] != 2'd0),
 	.wr(f1_dl && ioctl_wr && ioctl_addr < 27'd16384),
 	.addr(ioctl_addr[13:0]), .data(ioctl_dout),
-	.tx(syx_tx), .busy(syx_busy)
+	.hold(song_busy), .tx(syx_tx), .busy(syx_busy)
 );
 
 ///////////////////////   PANEL   ////////////////////////////////
@@ -402,7 +423,7 @@ dx7_main board
 	.kbd_brk(key_brk), .kbd_mk(key_mk), .sw(sw), .adc(adc),
 	.pedal_n(2'b11),
 
-	.midi_in(midi_rx), .midi_out(midi_tx),
+	.midi_in(midi_rx), .midi_out(midi_tx), .midi_rx_full(midi_rx_full),
 
 	.lcd_dd_a(lcd_dd_a), .lcd_dd_q(lcd_dd_q),
 	.lcd_cg_a(lcd_cg_a), .lcd_cg_q(lcd_cg_q),

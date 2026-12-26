@@ -157,6 +157,21 @@ The editor presses DX7 panel buttons for you. Yellow marks the requested field a
 
 ## MIDI
 
+### Play a MIDI file
+
+Open **MIDI → Play MIDI file** in the MiSTer OSD and pick a Type 0
+`.mid` file up to 32 KiB. Playback starts as soon as the file loads.
+**MIDI → Stop playback** releases the file's held notes and sustain.
+
+The DX7 firmware responds to file events on its configured receive channel
+(channel 1 by default). Program changes select voices from the DX7's bank.
+Files with DX7 voice dumps, such as the TX7 test sequences, require
+**MIDI SYS INFO → AVAIL** and memory protection off, as described above.
+Live MIDI inputs are paused while the file plays. The player handles
+channel messages and Yamaha SysEx, and skips standalone MIDI File escape events.
+
+### Play from a MIDI controller
+
 Plug in the USB MIDI keyboard first, then in the MiSTer OSD set UART mode to MIDI and MidiLink to USB. (MidiLink only offers USB if the keyboard was present when you cycle the option.)
 
 Use the pitch wheel on the same MIDI channel as your notes (channel 1 by default). Both interfaces accept standard MIDI pitch bend. The core starts at **±2 semitones**. Yamaha v1.8 uses the upper 7 bits of the wheel value.

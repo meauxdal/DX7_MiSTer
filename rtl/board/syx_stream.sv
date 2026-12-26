@@ -25,6 +25,7 @@ module syx_stream #(
 	input  logic        wr,
 	input  logic [13:0] addr,
 	input  logic [7:0]  data,
+	input  logic        hold,        // wait for the song player's MIDI cleanup
 
 	output logic        tx,          // serial line, idle high
 	output logic        busy
@@ -101,7 +102,7 @@ module syx_stream #(
 
 				end
 			end
-			if (go) begin
+			if (go && !hold) begin
 				if (baud != 0)
 					baud <= baud - 11'd1;
 				else begin

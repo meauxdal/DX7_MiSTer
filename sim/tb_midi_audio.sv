@@ -60,6 +60,47 @@ module tb_system;
 		@(negedge clk);
 	endtask
 
+	task automatic check_midi_file;
+		int fd, value, offset;
+		fd = $fopen("sim/out/midi-file/tx7_level.mid", "rb");
+		if (fd == 0) $fatal(1, "Generate the TX7 fixtures with sim/run_midi_file.sh first");
+		// Enable Yamaha SysEx to let the fixture load its SINE X1 voice.
+		@(negedge clk);
+		dut.board.u_cpu.ram[8] &= 8'hBF;
+		dut.board.u_cpu.ram[120] = 1;
+		ioctl_index = 16'd3;
+		ioctl_download = 1;
+		offset = 0;
+		while (!$feof(fd)) begin
+			value = $fgetc(fd);
+			if (value >= 0) begin
+				ioctl_wr = 1;
+				ioctl_addr = 27'(offset);
+				ioctl_dout = 8'(value);
+				offset++;
+				@(negedge clk);
+			end
+		end
+		$fclose(fd);
+		ioctl_wr = 0;
+		ioctl_download = 0;
+		#1100ms;
+		if ({dut.board.ram['h1091], dut.board.ram['h1092], dut.board.ram['h1093],
+		     dut.board.ram['h1094], dut.board.ram['h1095], dut.board.ram['h1096],
+		     dut.board.ram['h1097]} != "SINE X1")
+			$fatal(1, "TX7 level file did not load its voice over SysEx");
+		if (dut.gates !== 16'hFFFF) $fatal(1, "Expected 16 held voices, got %h", dut.gates);
+		$display("PASS: TX7 level file autoplay loaded SINE X1 and played 16 voices");
+		@(negedge clk);
+		status[21] = 1;
+		repeat (8) @(negedge clk);
+		status[21] = 0;
+		#50ms;
+		if (dut.song_busy || dut.gates != 0) $fatal(1, "Stop left voices held");
+		check_silence("MIDI file stop");
+		$display("PASS: OSD Stop released all file voices and audio returned to silence");
+	endtask
+
 	// a raw dump; an 8192-byte one has the bank in its second half
 	task automatic send_raw(input int length, input int corrupt_at = -1);
 		@(negedge clk);
@@ -615,6 +656,10 @@ module tb_system;
 	if (dut.ops.areg[0] != 8'hF8 || !dut.midi_rx)
 		$fatal(1, "Firmware did not activate the test patch or MIDI RX is low");
 		$display("Firmware booted with the test patch");
+		if ($test$plusargs("midi_file")) begin
+			check_midi_file();
+			$finish;
+		end
 		if ($test$plusargs("play")) begin
 			check_play();
 			$finish;

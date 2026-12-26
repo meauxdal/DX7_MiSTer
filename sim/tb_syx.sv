@@ -13,6 +13,7 @@ module tb_syx;
 	always #5 clk = ~clk;
 
 	logic        reset = 1, dl = 0, raw = 0, wr = 0;
+	logic        hold = 0;
 	logic [13:0] addr = 0;
 	logic [7:0]  data = 0;
 	logic        tx, busy;
@@ -64,7 +65,7 @@ module tb_syx;
 		sum = 0;
 		for (int i = 0; i < 4096; i++) begin
 			d[i] = 8'(i & 8'h7F);
-			sum += d[i][6:0];
+			sum += 7'(d[i]);
 		end
 		load(4096, 1, d);
 		if (ngot != 4104) begin errs++; $display("raw: %0d bytes", ngot); end
@@ -98,7 +99,17 @@ module tb_syx;
 		ngot = 0;
 		d = new[5];
 		d[0] = 8'hF0; d[1] = 8'h43; d[2] = 8'h10; d[3] = 8'h7F; d[4] = 8'hF7;
-		load(5, 0, d);
+		@(negedge clk);
+		hold = 1;
+		fork
+			load(5, 0, d);
+			begin
+				wait (busy);
+				repeat (100) @(negedge clk);
+				if (!tx || ngot != 0) begin errs++; $display("syx sent while held"); end
+				hold = 0;
+			end
+		join
 		if (ngot != 5) begin errs++; $display("syx: %0d bytes", ngot); end
 		for (int i = 0; i < 5; i++)
 			if (got[i] !== d[i]) begin errs++; $display("syx: byte %0d", i); end
