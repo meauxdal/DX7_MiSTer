@@ -208,11 +208,8 @@ ghi	rmb	1			; level range in a column
 glo	rmb	1
 lev	rmb	3			; envelope level
 spd	rmb	3			; its step
-held	rmb	3			; how far a waiting stage has come
 tgt	rmb	1
 stage	rmb	1
-hold	rmb	1			; waiting: 1 as usual, 2 silent attack
-atk0	rmb	1			; EG level register of level 1
 egtgt	rmb	4			; targets of the stages
 egq	rmb	4			; rates of the stages, 0-63
 
@@ -2166,13 +2163,7 @@ ec_att:	lsra
 	asla
 	nega
 	adda	#240
-	tst	idx
-	bne	ec_fl
-	; an attack to level 0 waits less
 	pulb
-	pshb
-	stab	atk0
-ec_fl:	pulb
 	cmpb	#60			; 240 - 4 * 60 = 0: the floor
 	bcs	ec_t
 	ldaa	#1
@@ -2236,7 +2227,7 @@ eg_y:	ldaa	#31
 	adda	#GBASE
 	rts
 
-; start stage: its target and speed; a stage that is already there waits
+; start stage: its target and speed
 newstage:
 	ldab	stage
 	ldx	#egtgt
@@ -2258,41 +2249,23 @@ newstage:
 	clr	spd
 	ldaa	tmp
 	suba	#3
-	beq	ns_hold
+	beq	ns_end
 	bcc	ns_up
 ns_dn:	lsr	spd+1
 	ror	spd+2
 	inca
 	bne	ns_dn
-	bra	ns_hold
+	rts
 ns_up:	asl	spd+2
 	rol	spd+1
 	rol	spd
 	bcs	ns_max
 	deca
 	bne	ns_up
-	bra	ns_hold
+	rts
 ns_max:	ldd	#$FFFF
 	std	spd
 	stab	spd+2
-ns_hold:
-	ldd	#0
-	std	held
-	staa	held+2
-	clr	hold
-	ldaa	tgt
-	cmpa	lev
-	bne	ns_atk
-	ldd	lev+1
-	bne	ns_atk
-	inc	hold
-ns_atk:	tst	stage
-	bne	ns_end
-	ldaa	atk0
-	cmpa	#63
-	bne	ns_end
-	ldaa	#2
-	staa	hold
 ns_end:	rts
 
 eg_step:
@@ -2303,27 +2276,7 @@ eg_step:
 	ldaa	gx			; stage 4 waits for the release
 	cmpa	#GCOLS*3
 	bcs	ns_end
-es_go:	ldaa	hold
-	beq	es_mv
-	ldd	held+1
-	addd	spd+1
-	std	held+1
-	ldab	held
-	adcb	spd
-	stab	held
-	bcs	es_adv
-	ldaa	hold			; 480 units, or 24 before a silent attack
-	deca
-	bne	es_hs
-	ldd	held
-	subd	#$1E00
-	bcc	es_adv
-	rts
-es_hs:	ldd	held
-	subd	#$0180
-	bcc	es_adv
-	rts
-es_mv:	ldaa	lev
+es_go:	ldaa	lev
 	cmpa	tgt
 	bcs	es_rise
 	ldd	lev+1
@@ -2332,29 +2285,41 @@ es_mv:	ldaa	lev
 	ldab	lev
 	sbcb	spd
 	stab	lev
-	bcs	es_hit
+	bcs	es_low
 	cmpb	tgt
-	bcs	es_hit
-	bne	ns_end
-	ldd	lev+1
-	bne	ns_end
+	bcs	es_low
+	rts
+es_low:	ldaa	tgt			; falling ends just below the target
+	deca
+	staa	lev
+	ldd	#$FFFF
+	bra	es_set
 es_hit:	ldaa	tgt
 	staa	lev
 	ldd	#0
-	std	lev+1
+es_set:	std	lev+1
 es_adv:	inc	stage
 	ldaa	stage
 	cmpa	#4
-	beq	ns_end
+	beq	es_end
 	jmp	newstage
-	; attack: at least 1716, then 16 - level / 256 steps at a time
+es_end:	rts
+	; attack: below 1536 an eighth of the way to the top at a time, drawn
+	; at once; then 16 - level / 256 steps
 es_rise:
 	ldd	lev
-	subd	#$6B40
+	cmpa	#$60
 	bcc	es_fac
-	ldd	#$6B40
+	coma
+	comb
+	lsrd
+	lsrd
+	lsrd
+	addd	lev
 	std	lev
-	clr	lev+2
+	cmpa	tgt
+	bcs	es_rise
+	bra	es_adv
 es_fac:	ldab	lev
 	lsrb
 	lsrb

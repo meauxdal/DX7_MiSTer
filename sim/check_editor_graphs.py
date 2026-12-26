@@ -173,17 +173,26 @@ def envelope(params, seconds):
             e.write(0xF1, 2)
         lo = hi = last
         while n < (x + 1) * seconds * FS / COLS:
+            e.n = n & 0x3FFF
             e.slot(0)
             n += 1
-            last = e.level[0] >> 18
+            last = e.level[0]
             lo, hi = min(lo, last), max(hi, last)
         out.append(tuple(30 - (v // 16 * 31 >> 8) for v in (hi, lo)))
     return out
 
 
-def near(a, b, x):
-    """Column a[x] lies within b, give or take a column and a row"""
-    around = [b[i] for i in (x - 1, x, x + 1) if 0 <= i < COLS]
+def slack(params, seconds):
+    """Columns that the EGS's coarse steps can shift a slow curve: up to 5
+    steps of the slowest rate, which the editor draws as a smooth line."""
+    q = min(r * 164 >> 8 for r in params[:4]) + (params[8] * 13 >> 3)
+    tick = 2 ** max(0, 12 - (q >> 2)) / FS
+    return 1 + int(5 * tick * COLS / seconds)
+
+
+def near(a, b, x, w):
+    """Column a[x] lies within b, give or take w columns and a row"""
+    around = [b[i] for i in range(x - w, x + w + 1) if 0 <= i < COLS]
     top = min(v[0] for v in around) - 1
     bottom = max(v[1] for v in around) + 1
     return top <= a[x][0] and a[x][1] <= bottom
@@ -202,7 +211,7 @@ def check_eg():
              [40, 50, 60, 45, 70, 70, 20, 20, 5]]  # equal levels, L4 > 0
     tap(b, ed, "T")
     tap(b, ed, "T")
-    worst = 0
+    worst = compared = skipped = 0
     for scale in range(6):
         if scale:
             tap(b, ed, "Y")
@@ -218,18 +227,25 @@ def check_eg():
         for op, p in enumerate(sets, 1):
             px = graph(ed, op)
             got, want = spans(px), envelope(p, seconds)
+            w = slack(p, seconds)
+            if w > COLS // 4:       # the steps are too coarse to compare
+                skipped += 1
+                continue
+            compared += 1
             assert all(px[y][COLS // 2] == "#" for y in range(0, 30, 3))
             for x in range(COLS):
                 if x == COLS // 2:              # the key-off dots
                     continue
-                assert got[x] and near(got, want, x) and near(
-                    want, got, x), (seconds, op, p, x, got[x], want[x],
+                assert got[x] and near(got, want, x, w) and near(
+                    want, got, x, w), (seconds, op, p, x, got[x], want[x],
                                     "\n".join(px))
                 worst = max(worst, abs(got[x][1] - want[x][1]))
     for _ in range(2):                          # stays at 16 s
         tap(b, ed, "Y")
     assert "16 s" in ed.text().splitlines()[7]
-    print("PASS: envelope graphs follow the EGS model from 0.5 to 16 s")
+    assert compared > 2 * skipped, (compared, skipped)
+    print("PASS: envelope graphs follow the EGS model from 0.5 to 16 s (%d, "
+          "%d too slow for their scale)" % (compared, skipped))
 
 
 EXP = (0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 14, 16, 19, 23, 27, 33, 39, 47, 56,

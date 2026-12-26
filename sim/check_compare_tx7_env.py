@@ -4,8 +4,8 @@
 #
 """Test tools/compare_tx7_env.py on a synthetic recording with known faults.
 
-The recording is tx7_env.mid played by an EGS model with 3% faster steps,
-longer holds, 20 level units too much above total level 60, detune half an
+The recording is tx7_env.mid played by an EGS model with stage 2 one rate
+too fast, 20 level units too much above total level 60, detune half an
 F unit per step too strong and a different AMS 1, plus noise. The tool has to find all of that
 and nothing else. This tests the tool, not the synth.
 
@@ -29,12 +29,10 @@ import make_tx7_test as mt                      # noqa: E402
 OUT = os.path.join(HERE, "out", "tx7cmp")
 RATE = 48000
 START = 1.234
-FAULTS = [("return (4 + (q & 3)) << ((q >> 2) + 4)",
-           "return ((4 + (q & 3)) << ((q >> 2) + 4)) * 103 // 100"),
-          ("HOLD, HOLD_ATK = 480 << 18, 24 << 18",
-           "HOLD, HOLD_ATK = 500 << 18, 30 << 18"),   # 27-bit counter
-          ("t = TOP - lev * 64 - tl * 16",
-           "t = TOP - lev * 64 - tl * 16 + 20 * (tl > 60)"),
+FAULTS = [("return max(1, TOP - lev * 64 - tl * 16)",
+           "return max(1, TOP - lev * 64 - tl * 16 + 20 * (tl > 60))"),
+          ("        q = min(63, self.eg_rate[i0] +",
+           "        q = min(63, self.eg_rate[i0] + (i0 & 3 == 1) +"),
           ("DETUNE_TOP = 3968, 12056", "DETUNE_TOP = 3968, 14104"),
           ("AMS_SCALE = (0, 64, 128, 256)", "AMS_SCALE = (0, 80, 128, 256)")]
 
@@ -105,24 +103,25 @@ def main():
             "ok" if ok else "FAIL", title[:34], len(got), want,
             worst[column], worst[0].strip()))
 
+    # Where a level ends depends on the steps before it, so the faults move
+    # single levels by more than 20. The middle one shows the 20.
     for title in ("LEVELS AFTER A SLOW", "LEVELS AFTER A FAST"):
-        check(title, 6, 0, 1, lambda r: r[1] <= 60)
-        check(title, 6, 20, 3, lambda r: 60 < r[1] < 155)
-    check("SUSTAIN", 6, 0, 3, lambda r: r[2] < 40)
-    for q in (16, 20, 24, 28):
-        check("ATTACK SHAPE, attack q %d, level 99" % q, 3, 1 / 1.03, 0.004,
-              lambda r: float(r[0].split()[0]) < 12)
-    check("DECAY RATES", 3, 1.03, 0.004, lambda r: r[1] > 1)
-    check("RATE SCALING", 3, 1.03, 0.004)
-    # 500 / 480 and 30 / 24 units at 1.03 times the speed. The attack or
-    # decay that ends the wait is part of the reading, hence the tolerance.
-    for row in next(v for t, v in res.items() if t.startswith("HOLD")):
-        ratio = row[2] / row[1]
-        want = 1.25 / 1.03 if "silent" in row[0] else 500 / 480 / 1.03
-        ok = abs(ratio - want) < 0.045
+        check(title, 6, 0, 2, lambda r: r[1] <= 60)
+        got = np.median([r[6] for t, v in res.items() if t.startswith(title)
+                         for r in v if 60 < r[1] < 155])
+        ok = abs(got - 20) < 8
         failed += not ok
-        print("%-5s%-34s want ratio %.3f, got %.3f" % (
-            "ok" if ok else "FAIL", row[0], want, ratio))
+        print("%-5s%-34s median %.1f, want 20" % (
+            "ok" if ok else "FAIL", title, got))
+    check("SUSTAIN", 6, 0, 12, lambda r: r[2] < 40)
+    for q in (16, 20, 24, 28):
+        check("ATTACK SHAPE, attack q %d, level 99" % q, 3, 1, 0.004,
+              lambda r: float(r[0].split()[0]) < 12)
+    # One rate faster: 5/4, 6/5, 7/6 or 8/7 of the speed
+    for k in range(4):
+        check("DECAY RATES", 3, (5 + k) / (4 + k), 0.006,
+              lambda r: r[1] > 1 and int(r[0].split()[-1]) % 4 == k)
+    check("RATE SCALING", 3, 1.2, 0.07)
     check("DETUNE", 3, 3.5 * 1200 / 1024, 1.3, lambda r: "+7" in r[0])
     check("DETUNE", 3, -3.5 * 1200 / 1024, 1.3, lambda r: "-7" in r[0])
     check("AMP MOD", 4, 1, 0.005, lambda r: "AMS 1" not in r[0])

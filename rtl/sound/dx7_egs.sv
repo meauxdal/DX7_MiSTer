@@ -4,8 +4,8 @@
 // YM21290 EGS model: frequency numbers and operator envelopes for the 96
 // OPS slots, driven by the v1.8 firmware's register writes.
 //
-// Envelope behaviour follows Raph Levien's measurements as used in Dexed
-// (msfa env.cc); sim/egs_model.py is the bit-exact Python reference and
+// Envelope behaviour follows Raph Levien's measurements (msfa) and our own
+// recordings of a TX7; sim/egs_model.py is the bit-exact Python reference and
 // documents every derived constant. Each slot is updated once per sample,
 // when the OPS asks for it, in a four-clock pipeline that starts on the
 // clock after ce and leaves ec ready well before the next ce (every 10-11
@@ -37,11 +37,8 @@ module dx7_egs (
 	localparam logic signed [16:0] FIXED_BIAS = 17'sd1024;
 
 	// Envelope constants, Q8 log2 levels (see sim/egs_model.py)
-	localparam logic [11:0] LEVEL_TOP = 12'd4095;  // L 99, TL 0
-	localparam logic [11:0] LEVEL_MIN = 12'd16;
-	localparam logic [11:0] JUMP      = 12'd1716;  // attack starts here
-	localparam logic [26:0] HOLD      = 27'(480) << 18; // equal levels
-	localparam logic [26:0] HOLD_ATK  = 27'(24) << 18;  // L1 = 0 attack
+	localparam logic [11:0] LEVEL_TOP = 12'd4080;  // L 99, TL 0
+	localparam logic [11:0] QUIET     = 12'd1536;  // coarse attack below
 
 	// Voice pitches where rate scaling starts and detune ends
 	localparam logic [13:0] RATE_BASE  = 14'd3968;
@@ -95,13 +92,11 @@ module dx7_egs (
 	assign kon = op == 0 ? key_pending[voice] : key_frame[voice];
 
 	// ------------------------------------------------------ envelope state
-	// Per slot: level Q8.18, stage (stored with bit 2 inverted, so a
-	// cleared RAM reads as stage 4 = finished), hold flag, hold counter.
+	// Per slot: level and stage (stored with bit 2 inverted, so a cleared
+	// RAM reads as stage 4 = finished).
 	typedef struct packed {
-		logic [29:0] level;
+		logic [11:0] level;
 		logic [2:0]  stage_x;
-		logic        hold;
-		logic [26:0] cnt;
 	} eg_t;
 
 	logic [$bits(eg_t)-1:0] st_ram [96];  // a plain vector for M10K inference
@@ -128,14 +123,33 @@ module dx7_egs (
 		logic signed [14:0] t;
 		t = $signed({3'b000, LEVEL_TOP}) - $signed({3'b000, lev, 6'b0})
 			- $signed({3'b000, tl, 4'b0});
-		return t < $signed({3'b000, LEVEL_MIN}) ? LEVEL_MIN : t[11:0];
+		return t < 15'sd1 ? 12'd1 : t[11:0];
 	endfunction
 
-	// Q8.18 increment per sample for a 0-63 rate: 0.2819 dB/s at rate 0,
-	// doubling every 4 rates.
-	function automatic logic [25:0] inc_of(input logic [5:0] q);
-		return 26'({1'b1, q[1:0], 4'b0}) << q[5:2];
+	// Step of a rate in sample n: 0.2819 dB/s at rate 0, doubling every 4
+	// rates. Below 48 a step of 1 on some samples, else 1 or 2 << (q / 4 - 12).
+	logic [13:0] n;
+	function automatic logic [4:0] inc_of(input logic [5:0] q,
+		input logic [13:0] cnt);
+		logic [7:0]  ticks;
+		logic [3:0]  twos;
+		logic [13:0] c;
+		case (q[1:0])
+			2'd0: begin ticks = 8'hAA; twos = 4'b0000; end
+			2'd1: begin ticks = 8'hEA; twos = 4'b1000; end
+			2'd2: begin ticks = 8'hEE; twos = 4'b1010; end
+			default: begin ticks = 8'hFE; twos = 4'b1110; end
+		endcase
+		// The tick's position moves down to c[13:11] from n[k+2:k], k = 11 - q/4
+		c = cnt << q[5:2];
+		if (q[5:4] == 2'b11)
+			return (twos[cnt[1:0]] ? 5'd2 : 5'd1) << q[3:2];
+		return {4'd0, c[10:0] == 11'd0 && ticks[c[13:11]]};
 	endfunction
+
+	always_ff @(posedge clk)
+		if (reset) n <= 14'd0;
+		else if (p3 && s3 == 7'd95) n <= n + 14'd1;
 
 	// Pipeline, one pass per slot per sample (the OPS moves `slot` on ce):
 	// p0: state RAM read of the new slot;
@@ -146,30 +160,27 @@ module dx7_egs (
 	logic [6:0] s1, s2, s3;
 
 	// p1 registers
-	logic [29:0] a_level;
+	logic [11:0] a_level;
 	logic [2:0]  a_stage;
-	logic        a_hold, a_entry, a_active;
-	logic [26:0] a_cnt;
-	logic [5:0]  a_lcur, a_lnext, a_rate;
+	logic        a_active;
+	logic [5:0]  a_lcur, a_rate;
 	logic [7:0]  a_tl;
 	logic [5:0]  a_rs;
 	logic [1:0]  a_ams;
 
 	// p2 registers
-	logic [29:0] b_level;
+	logic [11:0] b_level;
 	logic [2:0]  b_stage;
-	logic        b_hold, b_active, b_off;
+	logic        b_active, b_off;
 	logic [10:0] b_am;
-	logic [26:0] b_cnt, b_hold_len;
-	logic [11:0] b_tcur, b_tnext;
-	logic [25:0] b_inc;
+	logic [11:0] b_tcur;
+	logic [4:0]  b_inc;
 
 	// p1 combinational
 	wire [2:0]  q_stage = st_q.stage_x ^ 3'b100;
 	wire        q_on = on_req[slot], q_off = off_req[slot];
 	wire [2:0]  e_stage = q_on ? 3'd0 : q_off ? 3'd3 : q_stage;
 	wire [4:0]  e_idx = {op, 2'b00} + e_stage[1:0];
-	wire [4:0]  e_nidx = {op, 2'b00} + 5'(e_stage[1:0] + 2'd1);
 	wire [13:0] kx = voice_pitch[voice] < RATE_BASE ? 14'd0
 		: voice_pitch[voice] - RATE_BASE;
 	wire [16:0] rs_full = 17'(rate_scale[op]) * 17'(kx);
@@ -177,58 +188,37 @@ module dx7_egs (
 	// p2 combinational
 	wire [6:0]  q_sum = {1'b0, a_rate} + {1'b0, a_rs};
 	wire [5:0]  q_eff = q_sum > 7'd63 ? 6'd63 : q_sum[5:0];
-	wire [11:0] t_cur = target_of(a_lcur, a_tl);
-	wire [11:0] t_next = target_of(a_lnext, a_tl);
-	wire        atk0 = a_stage == 3'd0 && a_lcur == 6'd63;
 
-	// p3 combinational
-	wire [29:0] t_cur_q = {b_tcur, 18'b0};
-	wire [29:0] lv_jump = b_level < {JUMP, 18'b0} ? {JUMP, 18'b0} : b_level;
-	wire [4:0]  mult = 5'd16 - 5'(lv_jump[29:26]);
-	wire [30:0] lv_up = 31'(lv_jump) + 31'(mult * b_inc);
-	wire signed [31:0] lv_down = $signed({2'b00, b_level}) - $signed({6'b0, b_inc});
-	wire        rising = b_level < t_cur_q;
-	wire [27:0] cnt_up = 28'(b_cnt) + 28'(b_inc);
+	// p3 combinational. No clamp at the target: the next stage starts from
+	// where this one stepped across.
+	wire [11:0] n_inv  = ~b_level;
+	// Short corrections after stage 1 take steps of 8 at most (a fit to the
+	// TX7's levels, see sim/egs_model.py)
+	wire        n_near = b_stage != 3'd0 && b_tcur - b_level < 12'd32;
+	wire [4:0]  n_step = n_near && b_inc > 5'd8 ? 5'd8 : b_inc;
+	wire [16:0] n_prod = 17'(n_inv) * 17'(n_step);
+	wire [11:0] n_rise = b_level + 12'd1
+		+ (b_level < QUIET ? 12'(n_inv[11:3]) : 12'(n_prod[16:8]));
+	wire [11:0] n_fall = b_level < 12'(b_inc) ? 12'd0
+		: b_level - 12'(b_inc);
+	wire        rising = b_level < b_tcur;
 
-	logic [29:0] n_level;
+	logic [11:0] n_level;
 	logic        n_adv;
 	logic [11:0] ec_r;
 
 	always_comb begin
 		n_level = b_level;
 		n_adv   = 1'b0;
-		if (b_active) begin
-			if (b_hold) begin
-				n_adv = cnt_up >= 28'(b_hold_len);
-			end else if (rising) begin
-				if (lv_up >= 31'(t_cur_q)) begin
-					n_level = t_cur_q;
-					n_adv   = 1'b1;
-				end else
-					n_level = lv_up[29:0];
-			end else begin
-				if (lv_down <= $signed({2'b00, t_cur_q})) begin
-					n_level = t_cur_q;
-					n_adv   = 1'b1;
-				end else
-					n_level = lv_down[29:0];
-			end
+		if (b_active && b_inc != 5'd0) begin
+			n_level = rising ? n_rise : n_fall;
+			n_adv   = rising ? n_rise >= b_tcur : n_fall < b_tcur;
 		end
 	end
 
 	always_comb begin
-		st_d = '0;
-		st_d.level = n_level;
-		if (n_adv) begin
-			st_d.stage_x = (b_stage + 3'd1) ^ 3'b100;
-			st_d.hold = b_stage != 3'd3 && b_tnext == n_level[29:18]
-				&& n_level[17:0] == 18'd0;
-			st_d.cnt = '0;
-		end else begin
-			st_d.stage_x = b_stage ^ 3'b100;
-			st_d.hold = b_hold;
-			st_d.cnt = b_active && b_hold ? cnt_up[26:0] : b_cnt;
-		end
+		st_d.level   = n_level;
+		st_d.stage_x = (b_stage + 3'(n_adv)) ^ 3'b100;
 		if (clr) st_d = '0;
 		st_we = clr || p3;
 		st_wa = clr ? clr_a : s3;
@@ -248,12 +238,8 @@ module dx7_egs (
 		if (p1) begin
 			a_level  <= st_q.level;
 			a_stage  <= e_stage;
-			a_entry  <= q_on || q_off;
-			a_hold   <= st_q.hold;
-			a_cnt    <= st_q.cnt;
 			a_active <= e_stage < 3'd3 || (e_stage == 3'd3 && !gate[voice]);
 			a_lcur   <= eg_level[e_idx];
-			a_lnext  <= e_stage[1:0] == 2'd3 ? eg_level[e_idx] : eg_level[e_nidx];
 			a_rate   <= eg_rate[e_idx];
 			a_tl     <= total_level[slot];
 			a_rs     <= rs_full[16:11];
@@ -264,27 +250,17 @@ module dx7_egs (
 			b_level  <= a_level;
 			b_stage  <= a_stage;
 			b_active <= a_active && a_stage != 3'd4;
-			b_tcur   <= t_cur;
-			b_tnext  <= t_next;
-			b_inc    <= inc_of(q_eff);
+			b_tcur   <= target_of(a_lcur, a_tl);
+			b_inc    <= inc_of(q_eff, n);
 			b_off    <= a_tl == 8'hFF;
 			// AMS 1, 2, 3: a quarter, half and all of the amp mod
 			b_am     <= a_ams == 2'd0 ? 11'd0
 				: {amp_mod, 3'b0} >> (2'd3 - a_ams);
-			// An attack to L1 = 0 always holds, and holds briefly.
-			b_hold_len <= atk0 ? HOLD_ATK : HOLD;
-			if (a_entry) begin
-				b_hold <= atk0 || (t_cur == a_level[29:18] && a_level[17:0] == 18'd0);
-				b_cnt  <= '0;
-			end else begin
-				b_hold <= a_hold;
-				b_cnt  <= a_cnt;
-			end
 		end
 
 		// Amp mod lowers the output only, not the envelope state.
-		if (p3) ec_r <= b_off || {1'b0, b_am} >= {1'b0, n_level[29:18]} ? 12'd0
-			: n_level[29:18] - 12'(b_am);
+		if (p3) ec_r <= b_off || {1'b0, b_am} >= {1'b0, n_level} ? 12'd0
+			: n_level - 12'(b_am);
 
 		if (reset) begin
 			clr   <= 1'b1;

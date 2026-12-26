@@ -110,13 +110,13 @@ def play(job, egs=Egs):
     for a, v in reg.items():
         if a != 0xF1:
             e.write(a, v)
-    e.level[s] = 16 << 18                       # released long ago
     n = int(ms * FS / 1000)
     ec, i = np.empty(n, np.int64), 0
     for k in range(n):
         while i < len(writes) and writes[i][0] * FS / 1000 <= k:
             e.write(*writes[i][1:])
             i += 1
+        e.n = k & 0x3FFF
         e.slot(s)
         ec[k] = e.ec[s]
     f = e.f[s]

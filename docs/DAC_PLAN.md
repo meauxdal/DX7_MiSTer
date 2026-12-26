@@ -144,19 +144,24 @@ The 35 single factory notes, with the TX7 firmware's own register writes played 
 | Constant | Result | Fit after the change |
 |---|---|---|
 | Decay rates | as in the model: (4 + q mod 4) x 2^(q / 4) steps | 29 rates within 0.2% |
-| Attack factor | 16 - level / 256, seen directly as whole numbers from 10 to 2 | times within 1% at level 99, 4% at levels 80 and 60, where the open question below shifts the top |
-| Top level | 4095 instead of 4080: the attack factor changes 16 units lower than we had it | - |
+| Attack factor | 16 - level / 256, seen directly as whole numbers from 10 to 2 | times within about 1% at levels 99 and 80 |
 | Rate scaling | RS x (voice pitch - 3968) / 2048, rounded down | 20 readings within 0.2% |
 | Detune | detune x (12056 - voice pitch) / 4096 F units, rounded down | 24 readings within 0.11 cents, 22 of them exact |
 | Amp mod sensitivity | 0, 1/4, 1/2, 1 | 9 readings within 0.2% |
 
 Dexed's numbers for the last three were close but not right: rate scaling was one rate low at some notes, detune up to 2.6 cents off, and AMS 2 15% too weak.
 
-### Open: from one stage to the next
+### From one stage to the next
 
-- **Levels.** After a stage at a high rate the level often stops above its target, by up to 130 units (3 dB) at low levels, and stays there without moving. About half the levels lie in the 16 units up to the target, as if only the top 8 bits were compared. A slow first stage does not prevent it when the following stages are fast. Repeated notes after a slow attack end within one unit of each other, so it is a rule, but 144 simple stepping rules tried on 74 levels do not explain it. This is what is left of the errors in operator level and in the modulation depth at levels 50 to 70.
-- **Holds.** With L1 = L2 the TX7 goes on to the next stage at once, in all 6 cases, where our model waits for up to 1.3 s. An attack to L1 = 0 does not wait either (4 cases, one took 42 ms). The holds come from Dexed's table, measured on two TF1s under conditions we do not know.
+`tx7_env2.mid` (3:35, mono mode, so that the history of the one voice is known) was recorded on 2026-12-25. It gives the rules now in `sim/egs_model.py` and `dx7_egs.sv`:
 
-`tx7_env2.mid` (3:35, mono mode, so that the history of the one voice is known) covers both, plus detune on 13 neighbouring keys, at other ratios and at fixed frequencies.
+- Levels are whole numbers. A stage rises if it finds the level below its target and falls otherwise. Rising ends at or above the target, falling only below it, and nothing is clamped. With equal levels every stage therefore steps across the target once, and the note does not wait.
+- Falling levels lose the step; rising ones gain (~level x step) / 256 + 1. At slow rates the step is 1, which gives the whole-number attack factors; from rate 48 on it is 1 or 2 times a power of two, up to 16. This is why levels end above the target after fast stages.
+- Below 1536 a rising level gains ~level / 8 + 1 at a time instead.
+- The target is 4080 - 16 x total level - 64 x EG level. The attack factor had suggested 4095, because the sync tone itself ends above its target.
+
+The exact order of events at a stage change is not known: 720 variants of stepping rules and delays did not reproduce the levels after fast stages one by one. The model limits the short correction after stage 1 to a step of 8, which fits the 138 loud levels of both recordings best: 0.32 dB off on average, against 0.46 dB without the limit and 0.43 dB for stopping 8 units above the target. The worst is 1.5 dB. All 21 new detune readings, at other keys, ratios and fixed frequencies, fit within 0.001 cents.
+
+**Open: silent stages.** A stage that rises from 0 to a silent target ends at 512, which is still inaudible, and a following silent stage has to fall from there. This is Dexed's hold of 480 units, and it matches the TX7 for L1 = L2 = 0 at rate 20 (1.34 s, TX7 1.22 and 1.27 s). At rate 12 the TX7 started at once, twice, where the model waits. After a slow release it waited with L1 = 0, where the model starts at once. So sounds that use silent stages as a delay may start at another time than on the TX7.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.

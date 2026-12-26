@@ -213,7 +213,7 @@ No Yamaha firmware is included or built into the core: boot0.rom and boot1.rom a
 
 - The first MiSTer version was a port of TU Berlin's [RISC-V SoC FM synthesizer (`soc-riscv-synth`)](https://git.tu-berlin.de/timholzhey/soc-riscv-synth) by Tim Holzhey, Dennis Ries, Sebastian Kasch and Vladyslav Sorokin. Their FPGA design and Tim Holzhey's [DX7 C reference implementation](https://github.com/timholzhey/dx7-synthesizer) provided the starting point for getting sound working on MiSTer.
 - Ken Shirriff's die readouts of the YM21280 OPS ("DX7 reverse-engineering", parts II-IV): the log-sine, exponential and algorithm ROMs in rtl/mem/ops_*.hex (tools/gen_ops_roms.py).
-- Raph Levien's measurements of the DX7 envelope generator, as published in msfa (Apache-2.0), and the measured hold times, detune curve and amp mod scaling from Dexed (GPL-3.0): the EGS constants in rtl/sound/dx7_egs.sv and sim/egs_model.py.
+- Raph Levien's measurements of the DX7 envelope generator, as published in msfa (Apache-2.0) and its wiki, checked and extended with our own recordings of a TX7: the EGS constants in rtl/sound/dx7_egs.sv and sim/egs_model.py.
 - MAME's dx7 driver, used as a reference for the memory map and CPU cycle counts.
 - Hitachi's HD6301/HD6303 handbook (tools/gen_hd6303_ucode.py), HD6805S1 and HD44780U data sheets (the LCD font in tools/gen_lcd_font.py).
 - The Editor's LED digits are our own drawing, inspired by the DSEG7 Classic Bold typeface by [keshikan](https://www.keshikan.net). No DSEG font data is included.

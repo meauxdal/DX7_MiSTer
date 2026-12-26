@@ -19,30 +19,30 @@ Sources for the envelope (no datasheet exists):
     attenuation in 16ths of a Q8 octave, clamped >= 4, $FF = operator off.
   - Envelope shape from Raph Levien's measurements (Dexed msfa env.cc, and
     Dx7Envelope.wiki in Google's music-synthesizer-for-android):
-    level is Q8 log2 gain; target = (L << 6) + outlevel - 4256 there,
-    output level 99 without velocity is 3840 there and TL 15 here. The
-    TX7's attack factor changes 16 units lower than that predicts, so the
-    target is 4095 - 64 * Leg - 16 * TL, floor 16: the inverted register
-    and four ones, with $FF as silence (docs/DAC_PLAN.md);
-    rate q steps by (4 + q % 4) << (q / 4 + 2) in Q24 per sample. Dexed
-    applies that at 44.1 kHz, but his measured 0.2819 dB/s at q = 0 needs
-    our 49096 Hz, and the TX7 agrees (1.695 dB/s at q = 10, here 1.691).
-    Rising stages first jump to 1716 and move by (16 - level / 256) steps:
-    the wiki's 2 + (3840 - level) / 256, where Dexed has 17. With 16 the
-    TX7's STRINGS 1 attacks fit within 1% on average, with 17 they are 19%
-    too short. Stages whose target equals the current level hold.
-  - Dexed's hold times (statics[], measured on two TF1s) equal the time
-    to travel 480 Q8 units at the stage rate for all 77 measured rates
-    (mean 479.4, spread 451-527), so the hold is a 480-unit count.
-    An attack to L1 = 0 always holds, for 1/20 of that (Dexed's rule).
-    Doubtful: the TX7 showed no hold in the 10 cases of tx7_env.mid, and
-    its levels after a stage at a high rate are up to 130 units above the
-    target. tx7_env2.mid is to settle both.
+    level is Q8 log2 gain, 12 bits. Dexed's target is (L << 6) + outlevel
+    - 4256, where output level 99 without velocity is TL 15 here. That
+    makes 4080 - 64 * Leg - 16 * TL, which the TX7 confirms: $FF is silence.
+    Rate q averages (4 + q % 4) << (q / 4) steps in 16384 samples, or
+    0.2819 dB/s at q = 0. The TX7 gives this for 29 rates within 0.2%.
+  - The rest is from the TX7 (docs/DAC_PLAN.md). Below q = 48 there is a
+    step of 1 on some of the samples, from there on a step of 1 or 2 <<
+    (q / 4 - 12) on every sample. Falling levels lose the step; rising ones
+    gain (~level * step) / 256 + 1, or ~level / 8 + 1 below 1536.
+  - A stage rises if it finds the level below its target and falls
+    otherwise. Rising ends at or above the target, falling below it, without
+    clamping. So with equal levels each stage steps across the target once.
+    After stage 1, a rise that starts within 32 of the target uses a step
+    of 8 at most. That limit is not a rule we have seen, only the best fit
+    to 138 levels (mean error 0.32 dB, 0.46 without it); the exact order of
+    events in the chip is not known.
+  - A target of silence counts as 1. A stage that rises from 0 to it ends
+    at 512, still inaudible, and the next silent stage has to fall from
+    there: Dexed's measured hold of 480 units. The TX7 sometimes starts
+    from the other side here; what decides that is not known.
   - Rate scaling adds RS * (voice pitch - 3968) / 2048 to the rate, rounded
     down. That gives all 20 rates measured on the TX7; Dexed's whole steps
     of 3 keys are one rate too low for some notes. Not checked above note
     108.
-  - Ours: 18 fraction bits, so every step is exact.
 
 Detune ($30-$35, sign-magnitude 0-7, bit 3 = minus, per the firmware's
 TABLE_DETUNE_VALUE) shifts F by detune * (12056 - voice pitch) / 4096, rounded
@@ -59,21 +59,25 @@ lowers EC only, not the envelope state.
 import random
 import sys
 
-TOP, FLOOR, JUMP = 4095, 16, 1716
-HOLD, HOLD_ATK = 480 << 18, 24 << 18
-M27 = (1 << 27) - 1
+TOP, QUIET = 4080, 1536
+TICKS = (0xAA, 0xEA, 0xEE, 0xFE)    # samples with a step, by q % 4
 RATIO_BIAS, FIXED_BIAS = 960, 1024  # see the F comment in dx7_egs.sv
 AMS_SCALE = (0, 64, 128, 256)
 RATE_BASE, DETUNE_TOP = 3968, 12056    # voice pitches
 
 
 def target(lev, tl):
-    t = TOP - lev * 64 - tl * 16
-    return FLOOR if t < FLOOR else t
+    return max(1, TOP - lev * 64 - tl * 16)
 
 
-def inc(q):
-    return (4 + (q & 3)) << ((q >> 2) + 4)
+def inc(q, n):
+    """Step of rate q in sample n."""
+    r, sh = TICKS[q & 3], q >> 2
+    if sh >= 12:
+        # 1 1 1 1, 1 1 1 2, 1 2 1 2, 1 2 2 2
+        return (1 + (((0, 8, 10, 14)[q & 3]) >> (n & 3) & 1)) << (sh - 12)
+    k = 11 - sh
+    return 0 if n & ((1 << k) - 1) else r >> (n >> k & 7) & 1
 
 
 class Egs:
@@ -98,8 +102,7 @@ class Egs:
         self.off_req = [False] * 96
         self.level = [0] * 96
         self.stage = [4] * 96
-        self.hold = [False] * 96
-        self.cnt = [0] * 96
+        self.n = 0                  # sample counter
         self.ec = [0] * 96
 
     def write(self, a, d):
@@ -156,62 +159,39 @@ class Egs:
 
     def slot(self, s):
         v, op = s & 15, s >> 4
-        stage, entry = self.stage[s], False
+        stage = self.stage[s]
         if self.on_req[s]:
-            stage, entry = 0, True
+            stage = 0
         elif self.off_req[s]:
-            stage, entry = 3, True
+            stage = 3
         self.on_req[s] = self.off_req[s] = False
         active = (stage < 3 or (stage == 3 and not self.gate[v]))
         i0 = op * 4 + (stage & 3)
-        lcur = self.eg_level[i0]
-        lnext = self.eg_level[i0 if stage & 3 == 3 else i0 + 1]
         kx = max(0, self.voice_pitch[v] - RATE_BASE)
         q = min(63, self.eg_rate[i0] + ((self.rate_scale[op] * kx) >> 11))
         tl = self.total_level[s]
-        tcur, tnext = target(lcur, tl) << 18, target(lnext, tl) << 18
-        atk0 = stage == 0 and lcur == 63
-        hold_len = HOLD_ATK if atk0 else HOLD
+        tcur = target(self.eg_level[i0], tl)
         level = self.level[s]
-        if entry:
-            hold, cnt = atk0 or tcur == level, 0
-        else:
-            hold, cnt = self.hold[s], self.cnt[s]
-        active = active and stage != 4
-        i = inc(q)
-        nlevel, adv = level, False
-        if active:
-            if hold:
-                adv = cnt + i >= hold_len
-            elif level < tcur:
-                lj = max(level, JUMP << 18)
-                up = lj + (16 - (lj >> 26)) * i
-                if up >= tcur:
-                    nlevel, adv = tcur, True
-                else:
-                    nlevel = up
+        i = inc(q, self.n)
+        if active and stage != 4 and i:
+            if level < tcur:
+                if stage and tcur - level < 32:
+                    i = min(i, 8)
+                level += ((~level & 4095) >> 3 if level < QUIET else
+                          (~level & 4095) * i >> 8) + 1
+                stage += level >= tcur
             else:
-                dn = level - i
-                if dn <= tcur:
-                    nlevel, adv = tcur, True
-                else:
-                    nlevel = dn
-        if adv:
-            self.stage[s] = stage + 1
-            self.hold[s] = stage != 3 and tnext == nlevel
-            self.cnt[s] = 0
-        else:
-            self.stage[s] = stage
-            self.hold[s] = hold
-            self.cnt[s] = ((cnt + i) & M27) if active and hold else cnt
-        self.level[s] = nlevel
+                level = max(0, level - i)
+                stage += level < tcur
+        self.stage[s], self.level[s] = stage, level
         am = (self.amp_mod * AMS_SCALE[self.ams[op]]) >> 5
-        self.ec[s] = 0 if tl == 0xFF else max(0, (nlevel >> 18) - am)
+        self.ec[s] = 0 if tl == 0xFF else max(0, level - am)
         self.f[s] = self.freq(s)
 
     def sample(self):
         for s in range(96):
             self.slot(s)
+        self.n = self.n + 1 & 0x3FFF
         return self.ec + self.f
 
 
