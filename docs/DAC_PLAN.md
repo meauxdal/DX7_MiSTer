@@ -88,6 +88,16 @@ Any one of the three is enough, so the TX7 can be checked against our models bef
 - **Images** need a recording above 50 kHz; 96 kHz shows them up to 47 kHz. They also give the OPS sample rate.
 - A warning about note timing means a dropout or a missed note. Record again.
 
+### Envelope recording
+
+`make_tx7_test.py` also writes `tx7_env.mid` (4:39, with its own cue sheet). It covers what the constants in `sim/egs_model.py` rest on: levels after slow and fast attacks, attack shapes, 29 decay rates, rate scaling, hold times, sustain levels, detune and amp mod. It plays one voice at a time and is never louder than the sync tone, so the gain of the first recording fits. 48 kHz is enough.
+
+```
+python tools/compare_tx7_env.py tx7_env.wav
+```
+
+The tool runs the TX7 firmware once to get its register writes (about two minutes; the log is kept in `sim/out/tx7`), plays them through the EGS model and measures model and recording with the same code. `python sim/check_compare_tx7_env.py` (10 seconds) tests it on a synthetic recording with known faults.
+
 ### TX7 firmware against DX7 firmware
 
 `check_tx7_firmware.py` answers which differences in the recording belong to the TX7 only (2026-12-25):

@@ -5,8 +5,10 @@
 """Make the MIDI files for comparing a TX7 with the core (docs/DAC_PLAN.md).
 
   tx7_test.mid       the whole test, one take
+  tx7_env.mid        envelopes, detune and amp mod in detail, one take, one
+                     voice at a time
   tx7_level.mid      16 voices at full level, to set the recording gain
-  tx7_test_cues.txt  start time, section and contents of every step
+  tx7_*_cues.txt     start time, section and contents of every step
 
 All voices go to the edit buffer as single-voice dumps, so nothing stored
 in the synth is overwritten. Everything is on MIDI channel 1. The factory
@@ -26,20 +28,23 @@ FACTORY = [(1, "BRASS   1"), (4, "STRINGS 1"), (11, "E.PIANO 1"),
 
 # Voices ---------------------------------------------------------------
 def operator(level=0, coarse=1, fine=0, rates=(99, 99, 99, 99),
-             levels=(99, 99, 99, 0)):
-    """21 bytes in single-voice (VCED) order. No scaling, no velocity."""
-    return [*rates, *levels, 39, 0, 0, 0, 0, 0, 0, 0, level, 0,
-            coarse, fine, 7]
+             levels=(99, 99, 99, 0), scaling=0, ams=0, velocity=0,
+             fixed=0, detune=7):
+    """21 bytes in single-voice (VCED) order. No keyboard level scaling."""
+    return [*rates, *levels, 39, 0, 0, 0, 0, scaling, ams, velocity, level,
+            fixed, coarse, fine, detune]
 
 
-def voice(name, ops, algorithm=16, feedback=0):
-    """155-byte voice; ops maps operator number to operator() bytes."""
+def voice(name, ops, algorithm=16, feedback=0, lfo=(0, 0, 0, 0, 1, 0)):
+    """155-byte voice; ops maps operator number to operator() bytes.
+
+    lfo is speed, delay, pitch depth, amp depth, sync, wave."""
     v = []
     for n in range(6, 0, -1):
         v += ops.get(n, operator())
     v += [99] * 4 + [50] * 4                    # flat pitch EG
     v += [algorithm - 1, feedback, 1]           # oscillator key sync on
-    v += [0, 0, 0, 0, 1, 0, 0]                  # LFO off
+    v += [*lfo, 0]                              # no pitch mod
     v += [24]                                   # no transpose
     v += list(name.ljust(10)[:10].encode("ascii"))
     assert len(v) == 155 and max(v) < 128
@@ -99,15 +104,16 @@ class Song:
     def cue(self, text):
         self.cues.append((self.t, self.section, text))
 
-    def load(self, v):
+    def load(self, v, settle=SETTLE):
         self.voice = v
         self.events.append((self.t, dump(v)))
-        self.wait(SETTLE)
+        self.wait(settle)
 
     def play(self, notes, on, off, text, velocity=100):
         self.cue(text)
         self.steps.append({"t": self.t, "on": on, "off": off,
                            "notes": list(notes), "voice": self.voice,
+                           "velocity": velocity,
                            "section": self.section, "text": text})
         for n in notes:
             self.send(0x90, n, velocity)
@@ -163,15 +169,15 @@ def sweep(s, notes, fine):
 SPREAD = [36, 64, 48, 80, 40, 56, 72, 88, 44, 52, 60, 68, 76, 84, 92, 96]
 
 
+def sync(s, name):
+    s.section = name
+    s.load(sine("SYNC"))
+    s.play([84], 1000, 1000, "note  84  %8.1f Hz" % hz(84))
+
+
 def make_test(bank):
     s = Song()
-
-    def sync(name):
-        s.section = name
-        s.load(sine("SYNC"))
-        s.play([84], 1000, 1000, "note  84  %8.1f Hz" % hz(84))
-
-    sync("0 Sync tone")
+    sync(s, "0 Sync tone")
 
     s.section = "1 Silence"
     s.cue("10 s, no notes")
@@ -227,7 +233,98 @@ def make_test(bank):
             s.play([n], 1500, 1000, "note %d" % n)
         s.play([48, 55, 60, 64], 3000, 3000, "chord 48 55 60 64")
 
-    sync("7 Closing sync tone")
+    sync(s, "7 Closing sync tone")
+    return s
+
+
+def rate(q):
+    """Lowest patch rate that the firmware turns into EGS rate q."""
+    return next(r for r in range(100) if r * 164 >> 8 == q)
+
+
+def make_envelopes():
+    """What the EGS constants rest on (sim/egs_model.py). One voice."""
+    s = Song()
+
+    def one(op, on, off, text, note=84, velocity=100, **kw):
+        """Operator 1 alone with a new voice"""
+        s.load(voice(text, {1: op}, **kw), 300)
+        s.play([note], on, off, text, velocity)
+
+    sync(s, "0 Sync tone")
+
+    # Tiny attack steps: these levels should be exact
+    s.section = "1 Levels, slow attack"
+    for lv in (99, 90, 80, 70, 60, 50, 40, 30, 20, 10, 5):
+        one(operator(lv, rates=(60, 99, 99, 99)), 800, 200, "level %d" % lv)
+    # Velocity sets the total level without a new voice
+    s.section = "2 Levels, fast attack"
+    for q, vels in ((63, range(2, 128, 3)), (60, range(20, 128, 21)),
+                    (56, range(20, 128, 21)), (52, range(20, 128, 21)),
+                    (48, range(20, 128, 21))):
+        s.load(voice("ATTACK Q%d" % q, {1: operator(
+            80, rates=(rate(q), 99, 99, 99), velocity=7)}), 300)
+        for v in vels:
+            s.play([84], 450, 200, "attack q %d, velocity %d" % (q, v), v)
+
+    s.section = "3 Attack shape"
+    for q, lv, on in ((16, 99, 3200), (20, 99, 1800), (24, 99, 1200),
+                      (28, 99, 900), (20, 80, 1600), (20, 60, 1400)):
+        one(operator(lv, rates=(rate(q), 99, 99, 99)), on, 200,
+            "attack q %d, level %d" % (q, lv))
+
+    s.section = "4 Decay rates"
+    for q in (*range(0, 16, 4), *range(16, 36), *range(40, 60, 4)):
+        on = (4000 if q < 16 else 3000 if q < 24 else 1800 if q < 28 else
+              1200 if q < 36 else 600)
+        one(operator(99, rates=(99, rate(q), 99, 99), levels=(99, 0, 0, 0)),
+            on, 200, "decay q %d" % q)
+
+    s.section = "5 Rate scaling"
+    for rs, notes in ((7, range(24, 109, 12)), *((n, (60, 96))
+                                                for n in range(1, 7))):
+        s.load(voice("RS %d" % rs, {1: operator(
+            99, rates=(99, rate(20), 99, 99), levels=(99, 0, 0, 0),
+            scaling=rs)}), 300)
+        for n in notes:
+            s.play([n], 1000, 200, "scaling %d, note %d" % (rs, n))
+
+    s.section = "6 Hold at equal levels"
+    for q in (20, 22, 24, 26, 28, 32):
+        one(operator(99, rates=(99, rate(q), 99, 99), levels=(99, 99, 0, 0)),
+            2200 if q < 24 else 1200, 200, "hold q %d" % q)
+    for q in (4, 8, 12, 16):
+        one(operator(99, rates=(rate(q), 99, 99, 99), levels=(0, 99, 99, 0)),
+            1800, 200, "silent attack q %d" % q)
+
+    s.section = "7 Sustain level"
+    for lv in (90, 80, 70, 60, 50, 40, 30, 20, 10):
+        one(operator(99, rates=(99, 80, 80, 99), levels=(99, lv, lv, 0)),
+            1200, 200, "sustain %d" % lv)
+    for lv in (90, 70, 50):
+        one(operator(99, rates=(99, 99, 99, 99), levels=(99, lv, lv, 0)),
+            800, 200, "sustain %d, fast decay" % lv)
+
+    s.section = "8 Detune"
+    for det in (14, 0, 7):
+        s.load(voice("DETUNE %+d" % (det - 7), {1: operator(
+            99, detune=det)}), 300)
+        for n in range(24, 109, 12):
+            s.play([n], 900, 150, "detune %+d, note %d" % (det - 7, n))
+    for det in (8, 9, 10, 11, 12, 13):
+        one(operator(99, detune=det), 900, 150,
+            "detune %+d, note 48" % (det - 7), 48)
+    for det in (14, 7, 0):                      # 1000 Hz
+        one(operator(99, 3, 0, fixed=1, detune=det), 900, 150,
+            "detune %+d, fixed" % (det - 7))
+
+    s.section = "9 Amp mod"
+    for ams, depth in ((3, 99), (3, 80), (3, 60), (3, 40), (3, 20), (2, 99),
+                       (2, 60), (1, 99), (1, 60)):
+        one(operator(99, ams=ams), 2000, 200, "AMS %d, depth %d" % (
+            ams, depth), lfo=(10, 0, 0, depth, 1, 3))   # square
+
+    sync(s, "10 Closing sync tone")
     return s
 
 
@@ -254,22 +351,21 @@ def main():
             sum(bank[6:4103]) & 127):
         sys.exit("%s is not a valid 32-voice DX7 bank" % path)
     os.makedirs(out, exist_ok=True)
-    test, level = make_test(bank), make_level()
-    test.write(os.path.join(out, "tx7_test.mid"))
-    level.write(os.path.join(out, "tx7_level.mid"))
-    with open(os.path.join(out, "tx7_test_cues.txt"), "w") as f:
-        last = None
-        for t, sec, text in test.cues:
-            if sec != last:
-                f.write("\n%s\n" % sec if last else "%s\n" % sec)
-                last = sec
-            f.write("  %02d:%06.3f  %s\n" % (t // 60000, t % 60000 / 1000,
-                                             text))
-        f.write("\nEnd %02d:%06.3f\n" % (test.t // 60000,
-                                          test.t % 60000 / 1000))
-    print("tx7_test.mid %d:%02d, tx7_level.mid %d:%02d, in %s" % (
-        *divmod(test.t // 1000, 60), *divmod(level.t // 1000, 60),
-        os.path.normpath(out)))
+    make_level().write(os.path.join(out, "tx7_level.mid"))
+    for name, song in (("test", make_test(bank)), ("env", make_envelopes())):
+        song.write(os.path.join(out, "tx7_%s.mid" % name))
+        with open(os.path.join(out, "tx7_%s_cues.txt" % name), "w") as f:
+            last = None
+            for t, sec, text in song.cues:
+                if sec != last:
+                    f.write("\n%s\n" % sec if last else "%s\n" % sec)
+                    last = sec
+                f.write("  %02d:%06.3f  %s\n" % (
+                    t // 60000, t % 60000 / 1000, text))
+            f.write("\nEnd %02d:%06.3f\n" % (song.t // 60000,
+                                              song.t % 60000 / 1000))
+        print("tx7_%s.mid %d:%02d" % (name, *divmod(song.t // 1000, 60)))
+    print("in", os.path.normpath(out))
 
 
 if __name__ == "__main__":
