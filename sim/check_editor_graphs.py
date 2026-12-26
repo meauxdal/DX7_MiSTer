@@ -158,7 +158,7 @@ def check_diagram():
 def envelope(params, seconds):
     """Rows covered in every column, from the EGS model at C3."""
     e = Egs()
-    e.voice_pitch[0] = (15 + 13) << 8
+    e.voice_pitch[0] = 7360         # C3
     e.total_level[0] = 15           # output level 99, no velocity
     e.rate_scale[0] = params[8]
     for i in range(4):

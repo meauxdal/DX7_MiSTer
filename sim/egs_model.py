@@ -20,10 +20,10 @@ Sources for the envelope (no datasheet exists):
   - Envelope shape from Raph Levien's measurements (Dexed msfa env.cc, and
     Dx7Envelope.wiki in Google's music-synthesizer-for-android):
     level is Q8 log2 gain; target = (L << 6) + outlevel - 4256 there,
-    which in firmware units is 4080 - 64 * Leg - 16 * TL, floor 16: output
-    level 99 without velocity is 3840 there and TL 15 here. 4080 - 16 * TL
-    is the inverted register, so $FF comes out as silence. The TX7's slow
-    decay, modulation and feedback agree (docs/DAC_PLAN.md);
+    output level 99 without velocity is 3840 there and TL 15 here. The
+    TX7's attack factor changes 16 units lower than that predicts, so the
+    target is 4095 - 64 * Leg - 16 * TL, floor 16: the inverted register
+    and four ones, with $FF as silence (docs/DAC_PLAN.md);
     rate q steps by (4 + q % 4) << (q / 4 + 2) in Q24 per sample. Dexed
     applies that at 44.1 kHz, but his measured 0.2819 dB/s at q = 0 needs
     our 49096 Hz, and the TX7 agrees (1.695 dB/s at q = 10, here 1.691).
@@ -35,47 +35,36 @@ Sources for the envelope (no datasheet exists):
     to travel 480 Q8 units at the stage rate for all 77 measured rates
     (mean 479.4, spread 451-527), so the hold is a 480-unit count.
     An attack to L1 = 0 always holds, for 1/20 of that (Dexed's rule).
-  - Rate scaling: Dexed adds (RS * x) >> 3, x = clamp(note / 3 - 7, 0,
-    31). The firmware's voice pitch gives x = pitch[13:8] - 15 exactly
-    for the notes checked (57, 60, 69, 81, 96), so the EGS can use it.
+    Doubtful: the TX7 showed no hold in the 10 cases of tx7_env.mid, and
+    its levels after a stage at a high rate are up to 130 units above the
+    target. tx7_env2.mid is to settle both.
+  - Rate scaling adds RS * (voice pitch - 3968) / 2048 to the rate, rounded
+    down. That gives all 20 rates measured on the TX7; Dexed's whole steps
+    of 3 keys are one rate too low for some notes. Not checked above note
+    108.
   - Ours: 18 fraction bits, so every step is exact.
 
 Detune ($30-$35, sign-magnitude 0-7, bit 3 = minus, per the firmware's
-TABLE_DETUNE_VALUE): Dexed's curve "from my DX7" adds 0.0209 / 7 *
-exp(-0.396 * L) * L octaves per step in ratio mode, L = log2 of the key's
-frequency, and 13457 / 2^24 octaves per step in fixed mode. Here it is a
-64-entry table by key group (voice pitch [13:8], centre of the group,
-A4 = pitch 8128), in 16ths of an F unit, rounded once per slot. Dexed
-ignores negative fixed-mode detune; we apply both signs.
+TABLE_DETUNE_VALUE) shifts F by detune * (12056 - voice pitch) / 4096, rounded
+down: 1/16 less per step for every quarter octave. This gives the TX7's
+detune at 8 notes and at all 7 steps; 12042 to 12070 fit equally well. The
+one fixed frequency measured fits it too, at the pitch of its key.
 
 Amp mod ($F0): the firmware writes TABLE_AMP_MOD[255 - x], which is
 exactly -32 * log2(1 - x / 256) for its linear depth x. So the register is
 already an attenuation in 32nds of an octave, 8 Q8 units each. AMS ($E0-
-$E5 bits 4-3) scales it by Dexed's 0, 66, 109, 256 / 256 (our guess at
-how). It lowers EC only, not the envelope state.
+$E5 bits 4-3) scales it by 0, 1/4, 1/2 and 1, as measured on the TX7. It
+lowers EC only, not the envelope state.
 """
 import random
 import sys
 
-TOP, FLOOR, JUMP = 4080, 16, 1716
+TOP, FLOOR, JUMP = 4095, 16, 1716
 HOLD, HOLD_ATK = 480 << 18, 24 << 18
 M27 = (1 << 27) - 1
 RATIO_BIAS, FIXED_BIAS = 960, 1024  # see the F comment in dx7_egs.sv
-AMS_SCALE = (0, 66, 109, 256)
-DETUNE_FIXED = 13
-
-
-def _detune_table():
-    import math
-    t = []
-    for kg in range(64):
-        lf = math.log2(440) + (kg * 256 + 128 - 8128) / 1024
-        d = 0.0209 / 7 * math.exp(-0.396 * lf) * lf if lf > 0 else 0
-        t.append(max(0, round(d * 1024 * 16)))
-    return t
-
-
-DETUNE = _detune_table()
+AMS_SCALE = (0, 64, 128, 256)
+RATE_BASE, DETUNE_TOP = 3968, 12056    # voice pitches
 
 
 def target(lev, tl):
@@ -154,8 +143,8 @@ class Egs:
 
     def freq(self, s):
         v, op = s & 15, s >> 4
-        step = DETUNE_FIXED if self.fixed[op] else DETUNE[self.voice_pitch[v] >> 8]
-        mag = ((self.detune[op] & 7) * step + 8) >> 4
+        mag = ((self.detune[op] & 7) *
+               max(0, DETUNE_TOP - self.voice_pitch[v])) >> 12
         det = -mag if self.detune[op] & 8 else mag
         if self.fixed[op]:
             lp = self.op_pitch[op] - FIXED_BIAS
@@ -177,8 +166,8 @@ class Egs:
         i0 = op * 4 + (stage & 3)
         lcur = self.eg_level[i0]
         lnext = self.eg_level[i0 if stage & 3 == 3 else i0 + 1]
-        kx = min(31, max(0, (self.voice_pitch[v] >> 8) - 15))
-        q = min(63, self.eg_rate[i0] + ((self.rate_scale[op] * kx) >> 3))
+        kx = max(0, self.voice_pitch[v] - RATE_BASE)
+        q = min(63, self.eg_rate[i0] + ((self.rate_scale[op] * kx) >> 11))
         tl = self.total_level[s]
         tcur, tnext = target(lcur, tl) << 18, target(lnext, tl) << 18
         atk0 = stage == 0 and lcur == 63

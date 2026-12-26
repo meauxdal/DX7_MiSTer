@@ -37,24 +37,15 @@ module dx7_egs (
 	localparam logic signed [16:0] FIXED_BIAS = 17'sd1024;
 
 	// Envelope constants, Q8 log2 levels (see sim/egs_model.py)
-	localparam logic [11:0] LEVEL_TOP = 12'd4080;  // L 99, TL 0
+	localparam logic [11:0] LEVEL_TOP = 12'd4095;  // L 99, TL 0
 	localparam logic [11:0] LEVEL_MIN = 12'd16;
 	localparam logic [11:0] JUMP      = 12'd1716;  // attack starts here
 	localparam logic [26:0] HOLD      = 27'(480) << 18; // equal levels
 	localparam logic [26:0] HOLD_ATK  = 27'(24) << 18;  // L1 = 0 attack
 
-	// Detune per step in 16ths of an F unit, by key group (voice pitch
-	// [13:8]), from Dexed's measured ratio-mode curve; fixed mode uses 13.
-	localparam logic [5:0] DETUNE [0:63] = '{
-		6'd32, 6'd37, 6'd40, 6'd43, 6'd44, 6'd45, 6'd45, 6'd45, 6'd45, 6'd44, 6'd43, 6'd42, 6'd40, 6'd39, 6'd37, 6'd36,
-		6'd34, 6'd32, 6'd31, 6'd29, 6'd27, 6'd26, 6'd24, 6'd23, 6'd22, 6'd20, 6'd19, 6'd18, 6'd17, 6'd16, 6'd14, 6'd14,
-		6'd13, 6'd12, 6'd11, 6'd10, 6'd9, 6'd9, 6'd8, 6'd8, 6'd7, 6'd6, 6'd6, 6'd6, 6'd5, 6'd5, 6'd4, 6'd4,
-		6'd4, 6'd3, 6'd3, 6'd3, 6'd3, 6'd2, 6'd2, 6'd2, 6'd2, 6'd2, 6'd2, 6'd2, 6'd1, 6'd1, 6'd1, 6'd1
-	};
-	localparam logic [5:0] DETUNE_FIXED = 6'd13;
-
-	// AMS scale for the amp mod attenuation, in 256ths (Dexed's table).
-	localparam logic [8:0] AMS_SCALE [0:3] = '{9'd0, 9'd66, 9'd109, 9'd256};
+	// Voice pitches where rate scaling starts and detune ends
+	localparam logic [13:0] RATE_BASE  = 14'd3968;
+	localparam logic [13:0] DETUNE_TOP = 14'd12056;
 
 	logic [13:0] voice_pitch [16];
 	logic [7:0]  voice_high [16];
@@ -86,11 +77,17 @@ module dx7_egs (
 	// covering the DX7's 1 Hz to 9772 Hz within F 427 to 13998.
 	wire signed [16:0] base_pitch = $signed({3'b000, voice_pitch[voice]});
 	wire signed [16:0] operator_pitch = $signed({3'b000, op_pitch[op]});
-	wire [5:0]  det_step = fixed_mode[op] ? DETUNE_FIXED
-		: DETUNE[voice_pitch[voice][13:8]];
-	wire [8:0]  det_mag = (9'(detune[op][2:0]) * 9'(det_step) + 9'd8) >> 4;
-	wire signed [16:0] det = detune[op][3] ? -$signed({8'b0, det_mag})
-		: $signed({8'b0, det_mag});
+	// Detune falls by 1/16 F unit per step and quarter octave. The slot is
+	// stable for many clocks, so this may take two of them.
+	logic [13:0] det_x;
+	logic [4:0]  det_mag;
+	always_ff @(posedge clk) begin
+		det_x   <= voice_pitch[voice] < DETUNE_TOP
+			? DETUNE_TOP - voice_pitch[voice] : 14'd0;
+		det_mag <= 5'((17'(detune[op][2:0]) * 17'(det_x)) >> 12);
+	end
+	wire signed [16:0] det = detune[op][3] ? -$signed({12'b0, det_mag})
+		: $signed({12'b0, det_mag});
 	wire signed [16:0] log_pitch = det + (fixed_mode[op] ? operator_pitch - FIXED_BIAS
 		: base_pitch + operator_pitch + 17'(pitch_mod) - RATIO_BIAS);
 	assign f = log_pitch < 0 ? 14'd0
@@ -155,7 +152,7 @@ module dx7_egs (
 	logic [26:0] a_cnt;
 	logic [5:0]  a_lcur, a_lnext, a_rate;
 	logic [7:0]  a_tl;
-	logic [4:0]  a_rs;
+	logic [5:0]  a_rs;
 	logic [1:0]  a_ams;
 
 	// p2 registers
@@ -173,12 +170,12 @@ module dx7_egs (
 	wire [2:0]  e_stage = q_on ? 3'd0 : q_off ? 3'd3 : q_stage;
 	wire [4:0]  e_idx = {op, 2'b00} + e_stage[1:0];
 	wire [4:0]  e_nidx = {op, 2'b00} + 5'(e_stage[1:0] + 2'd1);
-	wire [5:0]  kgrp = voice_pitch[voice][13:8];
-	wire [4:0]  kx = kgrp < 6'd15 ? 5'd0 : kgrp > 6'd46 ? 5'd31 : 5'(kgrp - 6'd15);
-	wire [7:0]  rs_full = rate_scale[op] * kx;
+	wire [13:0] kx = voice_pitch[voice] < RATE_BASE ? 14'd0
+		: voice_pitch[voice] - RATE_BASE;
+	wire [16:0] rs_full = 17'(rate_scale[op]) * 17'(kx);
 
 	// p2 combinational
-	wire [6:0]  q_sum = {1'b0, a_rate} + {2'b00, a_rs};
+	wire [6:0]  q_sum = {1'b0, a_rate} + {1'b0, a_rs};
 	wire [5:0]  q_eff = q_sum > 7'd63 ? 6'd63 : q_sum[5:0];
 	wire [11:0] t_cur = target_of(a_lcur, a_tl);
 	wire [11:0] t_next = target_of(a_lnext, a_tl);
@@ -259,7 +256,7 @@ module dx7_egs (
 			a_lnext  <= e_stage[1:0] == 2'd3 ? eg_level[e_idx] : eg_level[e_nidx];
 			a_rate   <= eg_rate[e_idx];
 			a_tl     <= total_level[slot];
-			a_rs     <= rs_full[7:3];
+			a_rs     <= rs_full[16:11];
 			a_ams    <= ams[op];
 		end
 
@@ -271,7 +268,9 @@ module dx7_egs (
 			b_tnext  <= t_next;
 			b_inc    <= inc_of(q_eff);
 			b_off    <= a_tl == 8'hFF;
-			b_am     <= 11'((17'(amp_mod) * 17'(AMS_SCALE[a_ams])) >> 5);
+			// AMS 1, 2, 3: a quarter, half and all of the amp mod
+			b_am     <= a_ams == 2'd0 ? 11'd0
+				: {amp_mod, 3'b0} >> (2'd3 - a_ams);
 			// An attack to L1 = 0 always holds, and holds briefly.
 			b_hold_len <= atk0 ? HOLD_ATK : HOLD;
 			if (a_entry) begin

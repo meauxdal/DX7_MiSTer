@@ -5,8 +5,8 @@
 """Test tools/compare_tx7_env.py on a synthetic recording with known faults.
 
 The recording is tx7_env.mid played by an EGS model with 3% faster steps,
-longer holds, 20 level units too much above total level 60, stronger fixed
-detune and a different AMS 1, plus noise. The tool has to find all of that
+longer holds, 20 level units too much above total level 60, detune half an
+F unit per step too strong and a different AMS 1, plus noise. The tool has to find all of that
 and nothing else. This tests the tool, not the synth.
 
 Usage: python sim/check_compare_tx7_env.py   WAV and report: sim/out/tx7cmp
@@ -35,8 +35,8 @@ FAULTS = [("return (4 + (q & 3)) << ((q >> 2) + 4)",
            "HOLD, HOLD_ATK = 500 << 18, 30 << 18"),   # 27-bit counter
           ("t = TOP - lev * 64 - tl * 16",
            "t = TOP - lev * 64 - tl * 16 + 20 * (tl > 60)"),
-          ("DETUNE_FIXED = 13", "DETUNE_FIXED = 26"),
-          ("AMS_SCALE = (0, 66, 109, 256)", "AMS_SCALE = (0, 80, 109, 256)")]
+          ("DETUNE_TOP = 3968, 12056", "DETUNE_TOP = 3968, 14104"),
+          ("AMS_SCALE = (0, 64, 128, 256)", "AMS_SCALE = (0, 80, 128, 256)")]
 
 
 def faulty():
@@ -123,10 +123,10 @@ def main():
         failed += not ok
         print("%-5s%-34s want ratio %.3f, got %.3f" % (
             "ok" if ok else "FAIL", row[0], want, ratio))
-    check("DETUNE", 3, 0, 0.15, lambda r: "note" in r[0])
-    check("DETUNE", 2, 13.6, 1, lambda r: r[0] == "fixed, +7")
+    check("DETUNE", 3, 3.5 * 1200 / 1024, 1.3, lambda r: "+7" in r[0])
+    check("DETUNE", 3, -3.5 * 1200 / 1024, 1.3, lambda r: "-7" in r[0])
     check("AMP MOD", 4, 1, 0.005, lambda r: "AMS 1" not in r[0])
-    check("AMP MOD", 4, 80 / 66, 0.02, lambda r: "AMS 1" in r[0])
+    check("AMP MOD", 4, 80 / 64, 0.02, lambda r: "AMS 1" in r[0])
     if failed:
         sys.exit("FAIL: %d" % failed)
     print("PASS")

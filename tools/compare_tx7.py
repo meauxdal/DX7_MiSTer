@@ -37,7 +37,7 @@ TX7_POLES = (22e3 * 330e-12, 27e3 * 330e-12)    # mixer, output amplifier
 BANDS = [125 * 2 ** i for i in range(8)]
 LOGSIN = np.array(read_hex("ops_logsin.hex"))
 EXP = np.array(read_hex("ops_exp.hex"))
-FULL = 3840                     # EC of an operator at output level 99
+FULL = 3855                     # EC of an operator at output level 99
 
 
 def db(x):

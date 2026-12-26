@@ -7,6 +7,7 @@
   tx7_test.mid       the whole test, one take
   tx7_env.mid        envelopes, detune and amp mod in detail, one take, one
                      voice at a time
+  tx7_env2.mid       what happens between envelope stages, in mono mode
   tx7_level.mid      16 voices at full level, to set the recording gain
   tx7_*_cues.txt     start time, section and contents of every step
 
@@ -328,6 +329,85 @@ def make_envelopes():
     return s
 
 
+def make_stages():
+    """How the EGS passes from one envelope stage to the next.
+
+    In mono mode every note uses voice 1, so its whole history is known."""
+    s = Song()
+    s.send(0xB0, 126, 1)
+    s.wait(200)
+
+    def one(text, on, note=84, off=250, level=99, coarse=1, **kw):
+        s.load(voice(text, {1: operator(level, coarse, **kw)}), 250)
+        s.play([note], on, off, text)
+
+    sync(s, "0 Sync tone")
+
+    # Slow (q 38 up, q 20 down) or fast (q 63), each stage on its own
+    s.section = "1 Stage rates"
+    for q1, q2, q3 in ((38, 20, 20), (38, 63, 20), (38, 20, 63),
+                       (63, 20, 20), (63, 63, 20), (63, 20, 63),
+                       (63, 63, 63)):
+        for lv in (99, 94, 88, 83, 77, 72, 66, 61, 55):
+            one("stages q %d %d %d, level %d" % (q1, q2, q3, lv), 900,
+                level=lv, rates=(rate(q1), rate(q2), rate(q3), 99))
+
+    s.section = "2 Quiet targets"
+    for q1 in (38, 63):
+        for lv in (40, 34, 30, 26, 22, 18):
+            one("quiet q %d, level %d" % (q1, lv), 900, level=lv,
+                rates=(rate(q1), rate(20), rate(20), 99))
+
+    # Equal levels, then a fast drop
+    s.section = "3 Equal levels"
+    for r1, l12, lv, q in ((99, 99, 99, 20), (70, 99, 99, 20),
+                           (50, 99, 99, 20), (50, 99, 99, 26),
+                           (99, 80, 99, 20), (50, 80, 99, 20),
+                           (99, 60, 99, 20), (50, 60, 99, 20),
+                           (99, 99, 80, 20), (50, 99, 80, 20),
+                           (50, 99, 60, 20)):
+        one("equal %d, level %d, rate %d, q %d" % (l12, lv, r1, q), 2300,
+            level=lv, rates=(r1, rate(q), 99, 99), levels=(l12, l12, 0, 0))
+
+    # Stages that should be silent, after a fast and a slow release
+    s.section = "4 Silent stages"
+    for r4 in (99, 60):
+        for q in (4, 8, 12, 16):
+            one("silent L1, q %d, release %d" % (q, r4), 1500, off=600,
+                rates=(rate(q), 99, 99, r4), levels=(0, 99, 99, 0))
+        for q in (12, 20):
+            one("silent L1 and L2, q %d, release %d" % (q, r4), 1500,
+                off=600, rates=(99, rate(q), 99, r4), levels=(0, 0, 99, 0))
+    for q in (12, 20):
+        one("gap at L2 and L3, q %d" % q, 1500, off=1200,
+            rates=(99, 99, rate(q), 99), levels=(99, 0, 0, 99))
+
+    # A release that ends above silence, then a new attack from there
+    s.section = "5 Attack from L4"
+    for l4 in (40, 60, 80):
+        one("L4 %d" % l4, 600, off=600, rates=(rate(20), 99, 99, 60),
+            levels=(99, 99, 99, l4))
+        s.play([84], 1200, 600, "attack from L4 %d" % l4)
+
+    s.section = "6 Detune"
+    for det in (7, 14):
+        s.load(voice("DETUNE", {1: operator(99, detune=det)}), 250)
+        for n in range(48, 61):
+            s.play([n], 600, 100, "detune %+d, note %d" % (det - 7, n))
+    for text, note, coarse, fixed in (
+            ("ratio 4, note 48", 48, 4, 0), ("ratio 8, note 36", 36, 8, 0),
+            ("fixed 1000 Hz, note 36", 36, 3, 1),
+            ("fixed 1000 Hz, note 96", 96, 3, 1)):
+        for det in (7, 14, 0):
+            one("detune %+d, %s" % (det - 7, text), 600, note, 100,
+                coarse=coarse, fixed=fixed, detune=det)
+
+    sync(s, "10 Closing sync tone")
+    s.send(0xB0, 127, 0)
+    s.wait(200)
+    return s
+
+
 def make_level():
     s = Song()
     s.section = "Gain setting"
@@ -352,7 +432,8 @@ def main():
         sys.exit("%s is not a valid 32-voice DX7 bank" % path)
     os.makedirs(out, exist_ok=True)
     make_level().write(os.path.join(out, "tx7_level.mid"))
-    for name, song in (("test", make_test(bank)), ("env", make_envelopes())):
+    for name, song in (("test", make_test(bank)), ("env", make_envelopes()),
+                       ("env2", make_stages())):
         song.write(os.path.join(out, "tx7_%s.mid" % name))
         with open(os.path.join(out, "tx7_%s_cues.txt" % name), "w") as f:
             last = None

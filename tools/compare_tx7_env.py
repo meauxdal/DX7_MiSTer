@@ -27,7 +27,7 @@ import make_tx7_test as mt                      # noqa: E402
 from check_tx7_firmware import TX7_E_HZ, Tx7    # noqa: E402
 from egs_model import Egs                       # noqa: E402
 
-LOG = os.path.join(HERE, "..", "sim", "out", "tx7", "tx7_env_regs.pkl")
+LOGS = os.path.join(HERE, "..", "sim", "out", "tx7")
 FS = ct.OPS_RATE
 UNIT = ct.OCT / 256                             # one level unit, dB
 OP = 5                                          # operator 1 in the EGS
@@ -61,10 +61,11 @@ def firmware(events):
     return log
 
 
-def registers(song):
+def registers(song, name="env"):
     """Per step: registers at key on, then the timed writes after it."""
-    if os.path.exists(LOG):
-        with open(LOG, "rb") as f:
+    path = os.path.join(LOGS, "tx7_%s_regs.pkl" % name)
+    if os.path.exists(path):
+        with open(path, "rb") as f:
             events, steps = pickle.load(f)
         if events == song.events:
             return steps
@@ -76,6 +77,12 @@ def registers(song):
             part = []
         part.append(e)
     parts.append(part)
+    # Every part starts with the messages before the first voice, so that
+    # mono mode is on
+    setup = [(parts[0][0][0] - 300, m) for t, m in parts[0]
+             if t < song.steps[0]["t"] and m[0] != 0xF0]
+    parts = [parts[0]] + [[(p[0][0] - 300, m) for _, m in setup] + p
+                          for p in parts[1:]]
     print("running the TX7 firmware (about two minutes, once)",
           file=sys.stderr)
     with ProcessPoolExecutor(WORKERS) as pool:
@@ -90,7 +97,7 @@ def registers(song):
         steps.append((reg, logs[i][on][2] >> 2 & 15,
                       [(ms - s["t"], a, v) for ms, a, v in logs[i][on:]
                        if ms < end]))
-    with open(LOG, "wb") as f:
+    with open(path, "wb") as f:
         pickle.dump((song.events, steps), f)
     return steps
 

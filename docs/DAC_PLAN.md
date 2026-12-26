@@ -137,10 +137,26 @@ The attack changes with it. Levien's page gives its factor as 2 + (full scale - 
 
 The 35 single factory notes, with the TX7 firmware's own register writes played through the models, are off by 0.75 dB in the median instead of 1.34 dB. STRINGS 1 improves most (0.09 dB from 0.35 dB). E.PIANO 1 still differs most (1.4 dB). Only rate 16 has been measured on its own; the other rates rest on the published formula, Dexed's hold times and these voices.
 
-### Operator levels below 99
+### Results of the envelope recording
 
-Still open. Operator levels 90 to 40 are 0.5, 1.0, 0.5, 2.0, 2.3 and 2.9 dB louder against level 99 than our EGS model, although the registers are the same. The modulators in the modulation test use the same levels, and what is left of their errors matches within 0.05 octaves, except at level 70 (0.28 octaves against 0.09). So these are real EGS levels, not a fault of the measurement.
+`tx7_env.mid` was recorded on 2026-12-25 (48 kHz, not clipped, silent between the notes). Report: `sim/out/tx7/report_tx7_env_20261225.txt`, made with the model as it was before these changes.
 
-A possible cause, not proven: at rate 99 the attack steps past its target and stays there, where our model stops exactly on it. One step is about 0.7 dB near level 99 and about 3.3 dB near level 40, which fits the size and sign of the errors, but our step formula does not reproduce the individual values. A recording with a slow attack would settle it: the steps are then tiny, and the levels should fall on the model's line.
+| Constant | Result | Fit after the change |
+|---|---|---|
+| Decay rates | as in the model: (4 + q mod 4) x 2^(q / 4) steps | 29 rates within 0.2% |
+| Attack factor | 16 - level / 256, seen directly as whole numbers from 10 to 2 | times within 1% at level 99, 4% at levels 80 and 60, where the open question below shifts the top |
+| Top level | 4095 instead of 4080: the attack factor changes 16 units lower than we had it | - |
+| Rate scaling | RS x (voice pitch - 3968) / 2048, rounded down | 20 readings within 0.2% |
+| Detune | detune x (12056 - voice pitch) / 4096 F units, rounded down | 24 readings within 0.11 cents, 22 of them exact |
+| Amp mod sensitivity | 0, 1/4, 1/2, 1 | 9 readings within 0.2% |
+
+Dexed's numbers for the last three were close but not right: rate scaling was one rate low at some notes, detune up to 2.6 cents off, and AMS 2 15% too weak.
+
+### Open: from one stage to the next
+
+- **Levels.** After a stage at a high rate the level often stops above its target, by up to 130 units (3 dB) at low levels, and stays there without moving. About half the levels lie in the 16 units up to the target, as if only the top 8 bits were compared. A slow first stage does not prevent it when the following stages are fast. Repeated notes after a slow attack end within one unit of each other, so it is a rule, but 144 simple stepping rules tried on 74 levels do not explain it. This is what is left of the errors in operator level and in the modulation depth at levels 50 to 70.
+- **Holds.** With L1 = L2 the TX7 goes on to the next stage at once, in all 6 cases, where our model waits for up to 1.3 s. An attack to L1 = 0 does not wait either (4 cases, one took 42 ms). The holds come from Dexed's table, measured on two TF1s under conditions we do not know.
+
+`tx7_env2.mid` (3:35, mono mode, so that the history of the one voice is known) covers both, plus detune on 13 neighbouring keys, at other ratios and at fixed frequencies.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
