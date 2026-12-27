@@ -124,6 +124,7 @@ module tb_midi_file;
 		check_song("tx7_env2");
 		check_song("tx7_env3");
 		check_song("tx7_env4");
+		check_song("tx7_env5");
 		check_song("tx7_level");
 		check_song("timing");
 		check_song("smpte", 0, 1);

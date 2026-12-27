@@ -291,4 +291,26 @@ trials, so clock phase may differ. Release 75 ticks every sample like
 99 but steps by one unit like 60. A systematic difference between 75
 and 99 would challenge the explanation based on tick coincidence alone.
 
+### Release increment sweep
+
+Both passes of the physical env4 recording gave the same pattern.
+With prior attack q12, releases 60 and 75 left the single probe silent
+and the double prompt. At 99 the single was prompt and the double took
+1240 and 1245 ms. With prior attack q63 all singles were prompt and
+all doubles took 1220–1260 ms. Release tick coincidence alone cannot
+explain the split between 75 and 99.
+
+Run `python tools/make_tx7_test.py` and record `sim/out/tx7/tx7_env5.mid`
+(3:05.520) once with the env3 settings. Save edits first. Keep both
+sync tones and the silences. The prior attack stays at q12. Releases
+75, 77, 79, 80 and 82 give q48–52, progressing from unit increments
+through mixed steps to increments of two. Releases 60 and 99 are controls.
+Each pass uses both probes at every setting. Passes 1 and 2 run forward
+and backward, then 3 and 4 interleave rates in opposite orders. The
+gap after the marker increases by 5 ms per pass to vary timing. This
+does not guarantee coverage of specific chip phases.
+
+Run `python tools/compare_tx7_env3.py --env5 refs/tx7-env5.aif` and
+check whether outcomes vary across repeats at the mixed rates.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.

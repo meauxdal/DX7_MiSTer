@@ -10,6 +10,7 @@
   tx7_env2.mid       what happens between envelope stages, in mono mode
   tx7_env3.mid       silent attacks, release history and repeated voice dumps
   tx7_env4.mid       key-off before the first attack step during voice dumps
+  tx7_env5.mid       repeated release increment sweep with a slow prior attack
   tx7_level.mid      16 voices at full level, to set the recording gain
   tx7_*_cues.txt     start time, section and contents of every step
 
@@ -450,7 +451,7 @@ def make_silent_attacks():
     return s
 
 
-def make_reset_pulses():
+def make_reset_pulses(*, sweep=False):
     """Vary the rates active during a voice reset without playing that voice."""
     s = Song()
     s.send(0xB0, 126, 1)
@@ -460,20 +461,31 @@ def make_reset_pulses():
         ("L1 q12", sine("ONE", rates=(rate(12), 99, 99, 99), levels=(0, 99, 99, 0))),
         ("L1 + L2 q20", sine("TWO", rates=(99, rate(20), 99, 99), levels=(0, 0, 99, 0))),
     ]
-    trials = [(q, r4, label, probe) for r4 in (60, 75, 99)
-              for q in (12, 63) for label, probe in probes]
-    for number, order in enumerate((trials, reversed(trials)), 1):
+    releases = (60, 75, 77, 79, 80, 82, 99) if sweep else (60, 75, 99)
+    attacks = (12,) if sweep else (12, 63)
+    trials = [(q, r4, label, probe) for r4 in releases
+              for q in attacks for label, probe in probes]
+    orders = [trials, trials[::-1]]
+    if sweep:
+        # Interleave the rates on the second pair of passes, keeping
+        # both probes together. Vary idle time before PRIME to reduce
+        # phase locking without changing either dump's settling time.
+        interleaved = [trial for r in releases[::2] + releases[1::2]
+                       for trial in trials if trial[1] == r]
+        orders.extend([interleaved, interleaved[::-1]])
+    for number, order in enumerate(orders, 1):
         for q, r4, label, probe in order:
             s.section = f"{number} Reset q{q}, release {r4}"
             s.load(sine("MARK"), 250)
-            s.play([72], 350, 300, "marker for " + label)
+            gap = 300 + (number - 1) * 5 if sweep else 300
+            s.play([72], 350, gap, "marker for " + label)
             # The next dump pulses the gate *before* it writes new rates.
             # No MIDI key is played between these two dumps.
             s.load(sine("PRIME", rates=(rate(q), 99, 99, r4),
                         levels=(0, 99, 99, 0)), 250)
             s.load(probe, 250)
             s.play([84], 1500, 300, label)
-    sync(s, "3 Closing sync tone")
+    sync(s, f"{len(orders) + 1} Closing sync tone")
     s.send(0xB0, 127, 0)
     s.wait(200)
     return s
@@ -505,7 +517,8 @@ def main():
     make_level().write(os.path.join(out, "tx7_level.mid"))
     for name, song in (("test", make_test(bank)), ("env", make_envelopes()),
                        ("env2", make_stages()), ("env3", make_silent_attacks()),
-                       ("env4", make_reset_pulses())):
+                       ("env4", make_reset_pulses()),
+                       ("env5", make_reset_pulses(sweep=True))):
         song.write(os.path.join(out, "tx7_%s.mid" % name))
         with open(os.path.join(out, "tx7_%s_cues.txt" % name), "w") as f:
             last = None
