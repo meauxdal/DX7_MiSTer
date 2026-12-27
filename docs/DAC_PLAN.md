@@ -249,4 +249,46 @@ fast reloads. The next question is how release starts when the preceding
 attack never took a step. Any change must also preserve slow reload
 silences and the two-stage delays.
 
+### Key-off before the first attack step
+
+The TX7 firmware model mutes the slot, pulses the gate for about 38 µs
+and then writes the new envelope rates. The previous voice therefore
+controls the pulse. In the DX7 replay the pulse lasts one or two EGS
+samples. A q12 attack ticks just once in 512 samples.
+
+`python sim/check_reset_pulses.py` starts at rest and sweeps all 512
+offsets for a two-sample pulse. The table counts offsets finishing at
+zero for q12. The remaining offsets finish at 512. With q63 attack
+all three models finish at zero every time.
+
+| Model | Release 60 (q38) | Release 75 (q48) | Release 99 (q63) |
+|---|---:|---:|---:|
+| Current EGS | 2 | 2 | 2 |
+| Cancel before the first attack tick | 512 | 512 | 512 |
+| Cancel only if release ticks at key-off | 98 | 512 | 512 |
+
+These counts describe the models. The chip's state is unknown.
+Use `--cancel --phases 8` with `sim/check_silent_stages.py` to compare
+the rules on env2, `--env3` or `--env4`. Unconditional cancellation
+recovers the four fast env3 reloads but makes all four slow reloads
+sound. Requiring a release tick keeps 27 of 32 slow reload trials
+silent. Both lose the immediate env2 double-silence q12 attack after
+fast release and neither explains the slow repeat delays.
+
+To isolate the reset, record `sim/out/tx7/tx7_env4.mid` (1:22.700)
+using the same settings as env3. Save edits first. The sequence
+replaces the edit buffer, sets full volume and returns to poly mode.
+After each marker it loads a voice without playing it, waits 250 ms,
+then loads a probe. Only the unplayed voice's attack and release rates
+vary for a given probe. The second pass reverses the order.
+
+Keep both sync tones and run
+`python tools/compare_tx7_env3.py --env4 refs/tx7-env4.aif`.
+At level zero the single silent stage should sound promptly and the
+double silent stage should delay about 1.3 s. At 512 the single should
+stay silent and the double should sound promptly. These are separate
+trials, so clock phase may differ. Release 75 ticks every sample like
+99 but steps by one unit like 60. A systematic difference between 75
+and 99 would challenge the explanation based on tick coincidence alone.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.

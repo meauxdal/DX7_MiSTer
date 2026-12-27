@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Measure silent attacks in one or more tx7_env3.mid recordings.
+"""Measure silent attacks in one or more tx7_env3.mid or tx7_env4.mid recordings.
 
-Usage: python tools/compare_tx7_env3.py tx7.wav [core.wav ...]
+Usage: python tools/compare_tx7_env3.py [--env4] tx7.wav [core.wav ...]
 Keep the opening and closing sync notes. FFmpeg decodes each WAV or AIFF.
 """
 import argparse
@@ -10,7 +10,7 @@ import subprocess
 
 import numpy as np
 
-from make_tx7_test import hz, make_silent_attacks
+from make_tx7_test import hz, make_reset_pulses, make_silent_attacks
 
 
 def read(path):
@@ -80,10 +80,11 @@ def measure(x, steps):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("recordings", nargs="+")
-    paths = parser.parse_args().recordings
-    steps = make_silent_attacks().steps
-    columns = [measure(read(p), steps) for p in paths]
-    print("Onset (ms), -20 dB relative to sync", *paths, sep="\t")
+    parser.add_argument("--env4", action="store_true", help="measure the reset pulse sequence")
+    args = parser.parse_args()
+    steps = (make_reset_pulses() if args.env4 else make_silent_attacks()).steps
+    columns = [measure(read(p), steps) for p in args.recordings]
+    print("Onset (ms), -20 dB relative to sync", *args.recordings, sep="\t")
     labels = [s["section"] + " / " + s["text"] for s in steps if s["on"] == 1500]
     for row in zip(labels, *columns):
         print(*row, sep="\t")
