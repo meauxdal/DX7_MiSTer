@@ -160,6 +160,10 @@ class Egs:
         lp += det
         return 0 if lp < 0 else min(lp, 15359)
 
+    def stage_target(self, stage, lev, tl):
+        """Override in replay experiments without changing the RTL reference."""
+        return target(lev, tl)
+
     def slot(self, s):
         v, op = s & 15, s >> 4
         stage = self.stage[s]
@@ -173,7 +177,7 @@ class Egs:
         kx = max(0, self.voice_pitch[v] - RATE_BASE)
         q = min(63, self.eg_rate[i0] + ((self.rate_scale[op] * kx) >> 11))
         tl = self.total_level[s]
-        tcur = target(self.eg_level[i0], tl)
+        tcur = self.stage_target(stage, self.eg_level[i0], tl)
         level = self.level[s]
         i = inc(q, self.n)
         if active and stage != 4 and i:

@@ -204,4 +204,49 @@ recordings. The tool needs NumPy and FFmpeg. It measures onset in 5 ms
 bins using the two sync tones and checks all 20 markers. “Ringing”
 means the preceding note was still above threshold at the retrigger.
 
+### Silent attack replay
+
+The physical TX7 env3 take passed all 20 markers. In the q0–24 sweep
+only q4 and q14 were silent. q3, q10 and q18 took 250, 50 and 15 ms.
+The remaining 20 attacks appeared in the first 5 ms bin.
+
+| Release | Second note after 850 / 2000 ms | q12 (ms) | q16 (ms) |
+|---|---|---|---|
+| 99 | Repeat or reload | 0 / 0 | 0 / 0 |
+| 60 | Repeat | 165 / 155 | 75 / 80 |
+| 60 | Reload | silent / silent | silent / silent |
+
+At release 60 the first q16 note was already silent in the 2000 ms
+reload pair and the 80 ms repeat pair. At 80 ms the q12 release tail
+was still audible. These trials do not isolate a reload effect.
+
+Run the following from the repository root (about 20 s for env2 and
+90 s for env3 here). The reports show the level at key-on, the range
+of audible onsets and counts of silent or ringing trials. The TX7
+column is one take. The model times start at the EGS key write.
+
+```
+python sim/check_silent_stages.py --phases 8 --compare
+python sim/check_silent_stages.py --env3 --phases 8 --compare --pulse-phases
+```
+
+The DX7 CPU waits are shortened by default. The EGS keeps the full
+spacing, including markers, dumps and repeats. The eight regular
+counter offsets missed all four fast-release reloads. The dump keys
+the muted voice on for one or two samples with the previous rates.
+Unless L1 ticks during that pulse, release starts at 0 and rises to
+512. Falling from 512 takes 5.34 s at q12 or 2.67 s at q16.
+`--pulse-phases` also tests offsets that put a tick inside each pulse.
+On this trace each of the seven additional offsets restored only one
+attack. Exact offsets depend on CPU timing.
+
+`--compare` tries two target floors without changing RTL. A release-only
+minimum of 16 leaves 15 after slow release and gives 147–157 ms at q12
+and 73–78 ms at q16 on long repeats. It also loses both env2 q20 delays
+(1–4 ms instead of 1333–1335 ms). Applying the minimum to every stage
+keeps the delays but makes slow repeats immediate. Neither explains the
+fast reloads. The next question is how release starts when the preceding
+attack never took a step. Any change must also preserve slow reload
+silences and the two-stage delays.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
