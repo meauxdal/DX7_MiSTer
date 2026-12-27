@@ -342,4 +342,35 @@ For the MiSTer player's 32 KiB buffer, use `tx7_env6_1.mid` through
 Measure each recording separately with `--part 1` through `--part 8`
 in place of `--env6`.
 
+#### Result (recorded 2026-12-27)
+
+The physical env6 take has all 480 markers and both sync tones. `python tools/summarize_tx7_env6.py refs/tx7-env6.aif` measures it at 1 ms; the markers jitter by about 1 ms. "At zero" counts singles that sound and doubles that sound late, 16 of each per row.
+
+| Prior attack | Prior release | At zero | 95% interval |
+|---|---|---:|---:|
+| q12 | q38, q48, q52-56 | 7/224 | 2-6% pooled, at most 2/32 per rate |
+| q12 | q57 | 6/32 | 9-35% |
+| q12 | q58 | 12/32 | 23-55% |
+| q12 | q59 | 11/32 | 20-52% |
+| q12 | q60 | 20/32 | 45-77% |
+| q12 | q61 | 16/32 | 34-66% |
+| q12 | q62 | 23/32 | 55-84% |
+| q12 | q63 | 26/32 | 65-91% |
+| q63 | q38 (control) | 24/32 | 58-87% |
+
+- The outcome is a probability that rises with the prior release rate, not a switch at one rate. It leaves the floor at q57 (5 units per sample) and reaches about the level of the control at q62-63. Singles and doubles agree on the trend.
+- Adjacent repeats agree in 16 of 32 pairs where both outcomes occur, so repeating a trial at once does not repeat its outcome. Chip phase is uncontrolled, so this is no proof of randomness in the chip.
+- The control is not always at zero, as env4's 8 of 8 suggested. The current EGS and both cancel rules give zero every time there. For q12 the current EGS gives zero in 2 of 512 phases at q38, q48 and q63 alike. None of them explains the table.
+- It is not a simple race with the next register write either. In the TX7 firmware model the old release rate stays loaded for 4.06 ms (199 samples) after the pulse, long enough to fall 512 units at any rate from q54 up. The pulse itself lasts 38 us, about 1.9 samples.
+
+The onsets show two more differences. The model values are for 60 random phases:
+
+| Probe, starting level | TX7 | Model |
+|---|---|---|
+| Single q12, zero | 61 of 69 within -2 to 1 ms, 8 at 49-75 ms | 0.4-10.7 ms |
+| Double q20, zero | 1210-1269 ms | 1333-1335 ms |
+| Double q20, 512 | 129 of 164 within -1 to 5 ms, 35 at 10-19 ms | 1.2-3.6 ms |
+
+A q12 stage steps about every 10.4 ms, so the TX7 does not wait for a free-running step before it leaves a silent first stage: it either checks the target without a step, or key-on restarts the step clock. The delayed doubles correspond to about 465-487 units at q20 instead of 512, and the late groups to 4-7 units at either rate. So the level left behind is probably not just 0 or 512. No rule for that is known yet, and the EGS is unchanged.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
