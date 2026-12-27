@@ -8,6 +8,7 @@
   tx7_env.mid        envelopes, detune and amp mod in detail, one take, one
                      voice at a time
   tx7_env2.mid       what happens between envelope stages, in mono mode
+  tx7_env3.mid       silent attacks, release history and repeated voice dumps
   tx7_level.mid      16 voices at full level, to set the recording gain
   tx7_*_cues.txt     start time, section and contents of every step
 
@@ -408,6 +409,46 @@ def make_stages():
     return s
 
 
+def make_silent_attacks():
+    """Isolate silent L1 attacks with the same key and velocity as env2."""
+    s = Song()
+    s.send(0xB0, 126, 1)
+    s.wait(200)
+    sync(s, "0 Sync tone")
+
+    def patch(q, release):
+        return sine("Q%02d R%02d" % (q, release), rates=(rate(q), 99, 99, release),
+                    levels=(0, 99, 99, 0))
+
+    s.section = "1 Silent L1, fast release, new dump per note"
+    for q in range(25):
+        s.load(patch(q, 99), 250)
+        s.play([84], 1500, 600, "q %02d" % q)
+
+    # Before each pair use an audible octave-down marker and the same
+    # release. Give the two probes identical spacing with and without a
+    # second dump. Longer gaps let the slow release finish.
+    for release in (99, 60):
+        for q in (12, 16):
+            s.section = "2 q %d, release %d" % (q, release)
+            v = patch(q, release)
+            for gap, reload in ((80, False), (850, False), (850, True),
+                                (2000, False), (2000, True)):
+                label = "%d ms, %s" % (gap, "reload" if reload else "repeat")
+                s.load(sine("MARK", rates=(99, 99, 99, release)), 250)
+                s.play([72], 350, 600, "marker " + label)
+                s.load(v, 250)
+                s.play([84], 1500, gap - 250 if reload else gap, "first " + label)
+                if reload:
+                    s.load(v, 250)
+                s.play([84], 1500, 600, "second " + label)
+
+    sync(s, "3 Closing sync tone")
+    s.send(0xB0, 127, 0)
+    s.wait(200)
+    return s
+
+
 def make_level():
     s = Song()
     s.section = "Gain setting"
@@ -433,7 +474,7 @@ def main():
     os.makedirs(out, exist_ok=True)
     make_level().write(os.path.join(out, "tx7_level.mid"))
     for name, song in (("test", make_test(bank)), ("env", make_envelopes()),
-                       ("env2", make_stages())):
+                       ("env2", make_stages()), ("env3", make_silent_attacks())):
         song.write(os.path.join(out, "tx7_%s.mid" % name))
         with open(os.path.join(out, "tx7_%s_cues.txt" % name), "w") as f:
             last = None

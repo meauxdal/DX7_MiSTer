@@ -185,4 +185,23 @@ q12 and q16 after a fast release still miss the attack, and q4 after a
 slow release starts about 0.21 s early. Repeat the recording on hardware
 before treating the model's timing as verified.
 
+### Recording the silent attacks
+
+Run `python tools/make_tx7_test.py` and play `sim/out/tx7/tx7_env3.mid`
+once on channel 1 with SysEx enabled. Save any edits first. The test
+replaces the edit buffer, sets full volume, uses mono mode and returns
+to poly at the end. Use the same gain as for env2 and leave the recorder
+running through the silences and the closing sync tone (3:08.770 total).
+
+The first 25 notes after sync sweep internal rates 0 through 24. The
+remaining groups test rates 12 and 16 with release settings 99 and 60.
+Each octave-down marker precedes two probes. Compare the second note
+with and without an identical voice dump at gaps of 850 and 2000 ms.
+The 80 ms gap tests a rapid retrigger without a dump.
+
+Run `python tools/compare_tx7_env3.py tx7.wav core.wav` with one or more
+recordings. The tool needs NumPy and FFmpeg. It measures onset in 5 ms
+bins using the two sync tones and checks all 20 markers. “Ringing”
+means the preceding note was still above threshold at the retrigger.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
