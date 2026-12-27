@@ -373,4 +373,25 @@ The onsets show two more differences. The model values are for 60 random phases:
 
 A q12 stage steps about every 10.4 ms, so the TX7 does not wait for a free-running step before it leaves a silent first stage: it either checks the target without a step, or key-on restarts the step clock. The delayed doubles correspond to about 465-487 units at q20 instead of 512, and the late groups to 4-7 units at either rate. So the level left behind is probably not just 0 or 512. No rule for that is known yet, and the EGS is unchanged.
 
+#### Combined rules tried (2026-12-27)
+
+A scratch simulator (`sim/out/reset`, not in Git) replays the TX7 firmware's register timing for env2 to env6 at random phases through one envelope slot with switchable rules, about 13000 combinations. It scores the predicted onsets against the TX7's by log likelihood; closer to 0 is better. The last sweep ran only 2 passes of env6 and 24 of the others per combination, so small differences in rank mean nothing. These runs used 40 and 400:
+
+| Rules | env3 | env4 | env6 | Delayed doubles, 5/50/95% (ms) |
+|---|---:|---:|---:|---|
+| TX7 | | | -270 at best | 1219 / 1239 / 1264 |
+| Current EGS | -291 | -76 | -1141 | 1333 / 1334 / 1335 |
+| A + B, 3 extra steps | -184 | -19 | -558 | 1208 / 1229 / 1231 |
+| A + B + C, 3 extra steps | -139 | -9 | -654 | 1208 / 1229 / 1231 |
+| A + B + C, 2 extra steps | -152 | -9 | -653 | 1250 / 1270 / 1272 |
+| A + B + C, key-off restarts release | -248 | -120 | -1418 | 1208 / 1229 / 1231 |
+
+- **A, supported:** a release ends once the level is below 16 while the voice is unmuted, but the other stages run on to silence. This alone gives the 160-167 ms (q12) and 78-82 ms (q16) delays of all four long repeats after a slow release, which the current EGS misses. Muted (total level $FF) the release has to run to silence as well, or the fit is lost.
+- **B, supported:** after a silent stage has risen to 512, the old rate runs on for 2 or 3 samples before the next stage takes over. That shortens the two-stage delay to the TX7's range. Neither number covers the whole range alone.
+- **C, mixed:** the rise from silence does not wait for a step while the voice is unmuted. It gives the TX7's immediate onsets, but not the late ones, and env6 scores better without it.
+- **Rejected:** a repeated key-off that restarts the release. An unconditional rise without a step also fails, because then every reset ends at zero.
+- **Not explained:** the climb with the release rate. With these rules the q12 trials end at zero in about 18% of cases at every release rate, where the TX7 goes from 3% to 81%, and the q63 control always ends at zero instead of in 75%. The one or two samples that the pulse covers do not make up for that. One step of 8 clearing a remainder of 4 to 7 units would start the climb at the right rate, but no combination tried leads there. After a fast release the rules also leave 6 or 14 units, where the TX7 mostly leaves none.
+
+None of this has been checked against the audible stages (env and env2 levels), so the EGS model and RTL are still unchanged.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
