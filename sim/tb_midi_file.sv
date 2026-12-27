@@ -125,6 +125,15 @@ module tb_midi_file;
 		check_song("tx7_env3");
 		check_song("tx7_env4");
 		check_song("tx7_env5");
+		// The continuous env6 is for external players. Each part fits here.
+		check_song("tx7_env6_1");
+		check_song("tx7_env6_2");
+		check_song("tx7_env6_3");
+		check_song("tx7_env6_4");
+		check_song("tx7_env6_5");
+		check_song("tx7_env6_6");
+		check_song("tx7_env6_7");
+		check_song("tx7_env6_8");
 		check_song("tx7_level");
 		check_song("timing");
 		check_song("smpte", 0, 1);
@@ -141,7 +150,8 @@ module tb_midi_file;
 	end
 
 	initial begin
-		#100ms;
+		// The eight env6 parts alone transmit over 97 ms of UART data.
+		#200ms;
 		$fatal(1, "MIDI file regression timed out");
 	end
 endmodule

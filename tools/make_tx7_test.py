@@ -11,6 +11,8 @@
   tx7_env3.mid       silent attacks, release history and repeated voice dumps
   tx7_env4.mid       key-off before the first attack step during voice dumps
   tx7_env5.mid       repeated release increment sweep with a slow prior attack
+  tx7_env6.mid       long high-rate sweep for external MIDI playback
+  tx7_env6_1.mid through tx7_env6_8.mid   same trials in 32 KiB parts
   tx7_level.mid      16 voices at full level, to set the recording gain
   tx7_*_cues.txt     start time, section and contents of every step
 
@@ -451,7 +453,7 @@ def make_silent_attacks():
     return s
 
 
-def make_reset_pulses(*, sweep=False):
+def make_reset_pulses(*, sweep=False, high=False, part=None):
     """Vary the rates active during a voice reset without playing that voice."""
     s = Song()
     s.send(0xB0, 126, 1)
@@ -473,11 +475,38 @@ def make_reset_pulses(*, sweep=False):
         interleaved = [trial for r in releases[::2] + releases[1::2]
                        for trial in trials if trial[1] == r]
         orders.extend([interleaved, interleaved[::-1]])
-    for number, order in enumerate(orders, 1):
+    if high:
+        # One representative per internal rate, plus two low controls
+        # and a fast attack control that should always start near zero.
+        conditions = [(12, r) for r in (60, 75, *map(rate, range(52, 64)))]
+        conditions.append((63, 60))
+        orders = []
+        # Each stride is coprime to 15. Reverse the whole list on the
+        # return pass so each probe runs first equally often.
+        for pair, stride in enumerate((1, 4, 7, 2, 11, 8)):
+            order = []
+            for i in range(len(conditions)):
+                q, r4 = conditions[(pair * 4 + stride * i) % len(conditions)]
+                order.extend((q, r4, label, probe) for label, probe in probes)
+            orders.extend([order, order[::-1]])
+        # Two more passes with adjacent duplicates of every probe. Keep
+        # MARK and PRIME in both trials, just as in the spaced repeats.
+        for order in (orders[0], orders[1]):
+            orders.append([(q, r4, f"{label} ({copy})", probe)
+                           for q, r4, label, probe in order for copy in "AB"])
+    first = 1
+    if part is not None:
+        if not high or not 1 <= part <= 8:
+            raise ValueError("Only env6 has parts 1 through 8")
+        # Each file holds two ordinary passes or one paired pass.
+        first = 2 * part - 1 if part <= 6 else part + 6
+        count = 2 if part <= 6 else 1
+        orders = orders[first - 1:first - 1 + count]
+    for number, order in enumerate(orders, first):
         for q, r4, label, probe in order:
             s.section = f"{number} Reset q{q}, release {r4}"
             s.load(sine("MARK"), 250)
-            gap = 300 + (number - 1) * 5 if sweep else 300
+            gap = 300 + (number - 1) * 5 if sweep or high else 300
             s.play([72], 350, gap, "marker for " + label)
             # The next dump pulses the gate *before* it writes new rates.
             # No MIDI key is played between these two dumps.
@@ -485,7 +514,7 @@ def make_reset_pulses(*, sweep=False):
                         levels=(0, 99, 99, 0)), 250)
             s.load(probe, 250)
             s.play([84], 1500, 300, label)
-    sync(s, f"{len(orders) + 1} Closing sync tone")
+    sync(s, f"{first + len(orders)} Closing sync tone")
     s.send(0xB0, 127, 0)
     s.wait(200)
     return s
@@ -518,7 +547,10 @@ def main():
     for name, song in (("test", make_test(bank)), ("env", make_envelopes()),
                        ("env2", make_stages()), ("env3", make_silent_attacks()),
                        ("env4", make_reset_pulses()),
-                       ("env5", make_reset_pulses(sweep=True))):
+                       ("env5", make_reset_pulses(sweep=True)),
+                       ("env6", make_reset_pulses(high=True)),
+                       *((f"env6_{i}", make_reset_pulses(high=True, part=i))
+                         for i in range(1, 9))):
         song.write(os.path.join(out, "tx7_%s.mid" % name))
         with open(os.path.join(out, "tx7_%s_cues.txt" % name), "w") as f:
             last = None

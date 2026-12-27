@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Measure silent attacks in recordings of tx7_env3 through tx7_env5.
+"""Measure silent attacks in recordings of tx7_env3 through tx7_env6.
 
-Usage: python tools/compare_tx7_env3.py [--env4 | --env5] tx7.wav [core.wav ...]
+Usage: python tools/compare_tx7_env3.py [--env4 | --env5 | --env6 | --part N] tx7.wav [core.wav ...]
 Keep the opening and closing sync notes. FFmpeg decodes each WAV or AIFF.
 """
 import argparse
@@ -83,8 +83,15 @@ def main():
     songs = parser.add_mutually_exclusive_group()
     songs.add_argument("--env4", action="store_true", help="measure the reset pulse sequence")
     songs.add_argument("--env5", action="store_true", help="measure the release increment sweep")
+    songs.add_argument("--env6", action="store_true", help="measure the full high-rate sweep")
+    songs.add_argument("--part", type=int, choices=range(1, 9), help="measure one env6 part")
     args = parser.parse_args()
-    song = make_reset_pulses(sweep=args.env5) if args.env4 or args.env5 else make_silent_attacks()
+    if args.env6 or args.part:
+        song = make_reset_pulses(high=True, part=args.part)
+    elif args.env4 or args.env5:
+        song = make_reset_pulses(sweep=args.env5)
+    else:
+        song = make_silent_attacks()
     steps = song.steps
     columns = [measure(read(p), steps) for p in args.recordings]
     print("Onset (ms), -20 dB relative to sync", *args.recordings, sep="\t")

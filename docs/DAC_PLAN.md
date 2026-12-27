@@ -313,4 +313,33 @@ does not guarantee coverage of specific chip phases.
 Run `python tools/compare_tx7_env3.py --env5 refs/tx7-env5.aif` and
 check whether outcomes vary across repeats at the mixed rates.
 
+### High release rates and adjacent repeats
+
+In the physical env5 take all 20 singles at q48–52 were silent and
+all 20 doubles sounded within 20 ms. One of four R60 singles sounded
+and one of four R99 singles was silent. The R99 doubles consistently
+took 1220–1235 ms. A release increment of two alone does not explain
+the change.
+
+Generate the files with `python tools/make_tx7_test.py`. For a physical
+TX7, play `sim/out/tx7/tx7_env6.mid` once from an external MIDI player
+with SysEx enabled on channel 1. Save edits first. The file replaces
+the edit buffer, sets full volume and returns to poly mode at the end.
+Record continuously for 25:59.300 plus a few seconds at either end.
+Keep the markers, silent gaps and both sync tones. Run
+`python tools/compare_tx7_env3.py --env6 refs/tx7-env6.aif`.
+
+The 480 trials cover prior attack q12 with R60, R75 and every internal
+release rate q52–63, plus a prior q63 attack with R60 as a control.
+Each condition has 16 singles and 16 doubles. Passes 1–12 vary the
+order and timing. Passes 13 and 14 repeat each probe twice in succession
+(A/B), with a fresh marker and both dumps each time. Compare adjacent
+disagreements with variation across passes. Chip phase is uncontrolled,
+so a difference alone cannot establish randomness.
+
+For the MiSTer player's 32 KiB buffer, use `tx7_env6_1.mid` through
+`tx7_env6_8.mid` instead. Each has its own sync tones and 60 trials.
+Measure each recording separately with `--part 1` through `--part 8`
+in place of `--env6`.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
