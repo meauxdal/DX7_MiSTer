@@ -134,6 +134,9 @@ class Egs:
         elif a == 0xF1 and d & 3:
             v = (d >> 2) & 15
             on = bool(d & 1) and not d & 2
+            # A second off must not restart release or cancel a pending off.
+            if not on and not self.gate[v]:
+                return
             self.gate[v] = on
             for k in range(6):
                 self.on_req[k * 16 + v] = on
@@ -303,6 +306,23 @@ def gen():
     for v in range(16):
         key(v, False)
     out.append("R 4000")
+
+    # 4. Finished silent release, then the firmware's pre-note key off.
+    # With two silent targets, starting at 512 skips the stage 2 delay.
+    w(0x80, 15)
+    w(0xE0, 0)
+    for st, q in enumerate((63, 48, 63, 63)):
+        w(0x40 + st, q)
+        w(0x60 + st, 0 if st == 2 else 63)
+    key(0, True)
+    out.append("R 800")
+    key(0, False)
+    key(0, False)
+    out.append("R 400")
+    key(0, False)
+    out.append("R 64")
+    key(0, True)
+    out.append("R 800")
     print("\n".join(out))
 
 

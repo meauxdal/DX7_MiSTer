@@ -162,6 +162,27 @@ Dexed's numbers for the last three were close but not right: rate scaling was on
 
 The exact order of events at a stage change is not known: 720 variants of stepping rules and delays did not reproduce the levels after fast stages one by one. The model limits the short correction after stage 1 to a step of 8, which fits the 138 loud levels of both recordings best: 0.32 dB off on average, against 0.46 dB without the limit and 0.43 dB for stopping 8 units above the target. The worst is 1.5 dB. All 21 new detune readings, at other keys, ratios and fixed frequencies, fit within 0.001 cents.
 
-**Open: silent stages.** A stage that rises from 0 to a silent target ends at 512, which is still inaudible, and a following silent stage has to fall from there. This is Dexed's hold of 480 units, and it matches the TX7 for L1 = L2 = 0 at rate 20 (1.34 s, TX7 1.22 and 1.27 s). At rate 12 the TX7 started at once, twice, where the model waits. After a slow release it waited with L1 = 0, where the model starts at once. So sounds that use silent stages as a delay may start at another time than on the TX7.
+### Silent stages and voice reuse
+
+A rise from 0 to the minimum target of 1 ends at 512, still inaudible.
+The next silent stage must fall from there. Starting the attack at 512
+instead reverses the two directions and can turn a delay into a missing
+note or an immediate attack.
+
+Both firmware models reuse voice 1 for CC126 value 1. A voice dump sends
+off, on, off to each voice. The firmware also writes off before the actual
+note. In the original FPGA recording both q20 double-silence notes started
+immediately. Replaying the DX7 writes showed that the last off could restart
+a finished release at 0 and raise the level to 512 before the note.
+
+The EGS now starts release only when the gate falls. This is an inference
+from the recordings. Run `python sim/check_silent_stages.py` to compare
+onsets with the TX7. Unlike testing each note in isolation, this keeps the
+EGS running through the preceding release, voice dump and pre-note off.
+The short replay gives about 1.33 s at q20 (TX7 1.22 and 1.27 s) and
+immediate attacks at q12 with two silent stages. With only L1 silent,
+q12 and q16 after a fast release still miss the attack, and q4 after a
+slow release starts about 0.21 s early. Repeat the recording on hardware
+before treating the model's timing as verified.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.

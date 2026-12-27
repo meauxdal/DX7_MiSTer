@@ -337,7 +337,11 @@ module dx7_egs (
 					ams[addr[2:0]]        <= data[4:3];
 				end else if (addr == 8'hF0) begin
 					amp_mod <= data;
-				end else if (addr == 8'hF1 && |data[1:0]) begin
+				end else if (addr == 8'hF1 && |data[1:0]
+						&& (!data[1] || gate[key_voice])) begin
+					// The firmware sends off before on, even on an idle voice.
+					// Restarting a finished release can lift 0 to 512 and
+					// reverse the direction of the next silent attack.
 					gate[key_voice]        <= data[0] && !data[1];
 					key_pending[key_voice] <= data[0] && !data[1];
 					for (int k = 0; k < 6; k++) begin
