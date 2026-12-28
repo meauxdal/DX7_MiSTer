@@ -172,7 +172,7 @@ note. In the original FPGA recording both q20 double-silence notes started
 immediately. Replaying the DX7 writes showed that the last off could restart
 a finished release at 0 and raise the level to 512 before the note.
 
-The EGS now starts release only when the gate falls. This is an inference from the recordings. Run `python sim/check_silent_stages.py` to compare onsets with the TX7. Unlike testing each note in isolation, this keeps the EGS running through the preceding release, voice dump and pre-note off. The short replay gave about 1.33 s at q20 before the run-on was added, and gives 1.21-1.23 s with it (TX7 1.22 and 1.27 s) and immediate attacks at q12 with two silent stages. With only L1 silent, q12 and q16 after a fast release still miss the attack, and q4 after a slow release starts about 0.21 s early. Repeat the recording on hardware before treating the model's timing as verified.
+The EGS now starts release only when the gate falls. This is an inference from the recordings. Run `python sim/check_silent_stages.py` to compare onsets with the TX7. Unlike testing each note in isolation, this keeps the EGS running through the preceding release, voice dump and pre-note off. Since 2026-12-27 the EGS follows the rules under "The climb explained" below, and the replay covers what the TX7 did in 71 of 77 probes of env2 and env3. Repeat the recording on hardware before treating the timing as verified.
 
 ### Recording the silent attacks
 
@@ -209,16 +209,14 @@ At release 60 the first q16 note was already silent in the 2000 ms
 reload pair and the 80 ms repeat pair. At 80 ms the q12 release tail
 was still audible. These trials do not isolate a reload effect.
 
-Run the following from the repository root (about 20 s for env2 and
-90 s for env3 here). The reports show the level at key-on, the range
-of audible onsets and counts of silent or ringing trials. The TX7
-column is one take. The model times start at the EGS key write.
+Run the following from the repository root. The reports show the level at key-on, the range of audible onsets and counts of silent or ringing trials. The TX7 column is one take. The model times start at the EGS key write.
 
 ```
-python sim/check_silent_stages.py --phases 8 --compare
-python sim/check_silent_stages.py --env3 --phases 8 --compare --pulse-phases
+python sim/check_silent_stages.py --phases 32
+python sim/check_silent_stages.py --env3 --phases 32
 ```
 
+The rest of this section and the next describe experiments with the EGS as it was before "The climb explained". Their options `--compare` and `--cancel` and the three-model table of `check_reset_pulses.py` last existed in commit 60686fe.
 The DX7 CPU waits are shortened by default. The EGS keeps the full
 spacing, including markers, dumps and repeats. The eight regular
 counter offsets missed all four fast-release reloads. The dump keys
@@ -245,9 +243,7 @@ and then writes the new envelope rates. The previous voice therefore
 controls the pulse. In the DX7 replay the pulse lasts one or two EGS
 samples. A q12 attack ticks just once in 512 samples.
 
-`python sim/check_reset_pulses.py` starts at rest and sweeps all 512
-offsets for a two-sample pulse. The table counts offsets finishing at
-zero for q12. The remaining offsets finish at 512. With q63 attack
+At that time `check_reset_pulses.py` started at rest and swept all 512 offsets for a two-sample pulse. The table counts offsets finishing at zero for q12. The remaining offsets finish at 512. With q63 attack
 all three models finish at zero every time.
 
 | Model | Release 60 (q38) | Release 75 (q48) | Release 99 (q63) |
@@ -430,7 +426,7 @@ Log likelihood over 40 (env6) and 400 (others) random phases, closer to 0 is bet
 | Rules | env2 | env3 | env4 | env5 | env6 | Total |
 |---|---:|---:|---:|---:|---:|---:|
 | EGS before rule B | -34 | -243 | -63 | -59 | -909 | -1309 |
-| EGS now (rule B) | -23 | -243 | -28 | -56 | -813 | -1164 |
+| EGS with rule B only | -23 | -243 | -28 | -56 | -813 | -1164 |
 | All five | -13 | -44 | -4 | -27 | -361 | -449 |
 | without 1, unmuted | -37 | -104 | -4 | -29 | -366 | -540 |
 | without 1, muted | -35 | -106 | -46 | -280 | -1960 | -2427 |
@@ -443,6 +439,6 @@ This also clears up rule A: on its own it broke the reloads after a slow release
 
 Still off: the model climbs too steeply at q59 to q61. Of the 158 probes in env2 to env5, seven have an outcome that the model gives less than 5% of the time. Four are single onsets 20 to 60 ms late after a fast release, one is q3 in the env3 sweep (254 ms), one is the q20 delay after a slow release in env2, and one is an R60 single in env5 that sounded. The rules describe what the chip does from outside; the real circuit may get there differently.
 
-Rules 1, 2, 3 and 5 are not in the EGS yet.
+All five rules are in `sim/egs_model.py` and `rtl/sound/dx7_egs.sv` since 2026-12-27. The pending key-off is one more state bit per slot. `check_reset_pulses.py` now tests the climb on that model: 0-2% up to q56, then 19, 26, 54 and 87% at q57 to q60 and 88% for the control. The audible levels of env and env2 stay where they were: 0.454 dB mean error over 4 clock phases, 0.448 dB before, with 0.443 to 0.460 dB between phases.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.

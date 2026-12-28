@@ -31,8 +31,8 @@ RATE = 48000
 START = 1.234
 FAULTS = [("return max(SILENT, TOP - lev * 64 - tl * 16)",
            "return max(1, TOP - lev * 64 - tl * 16 + 20 * (tl > 60))"),
-          ("        q = min(63, self.eg_rate[i0] +",
-           "        q = min(63, self.eg_rate[i0] + (i0 & 3 == 1) +"),
+          ("        q = min(63, self.eg_rate[ir] +",
+           "        q = min(63, self.eg_rate[ir] + (i0 & 3 == 1) +"),
           ("DETUNE_TOP = 3968, 12056", "DETUNE_TOP = 3968, 14104"),
           ("AMS_SCALE = (0, 64, 128, 256)", "AMS_SCALE = (0, 80, 128, 256)")]
 

@@ -41,6 +41,7 @@ module dx7_egs (
 	localparam logic [11:0] QUIET     = 12'd1536;  // coarse attack below
 	localparam logic [11:0] SILENT    = 12'd1;     // lowest target
 	localparam logic [1:0]  RUN_ON    = 2'd3;      // see n_run below
+	localparam logic [11:0] RELEASED  = 12'd16;    // a release ends below
 
 	// Voice pitches where rate scaling starts and detune ends
 	localparam logic [13:0] RATE_BASE  = 14'd3968;
@@ -94,9 +95,11 @@ module dx7_egs (
 	assign kon = op == 0 ? key_pending[voice] : key_frame[voice];
 
 	// ------------------------------------------------------ envelope state
-	// Per slot: samples left at the old rate, level and stage (stored with
-	// bit 2 inverted, so a cleared RAM reads as stage 4 = finished).
+	// Per slot: release due in the next sample, samples left at the old
+	// rate, level and stage (stored with bit 2 inverted, so a cleared RAM
+	// reads as stage 4 = finished).
 	typedef struct packed {
+		logic        off;
 		logic [1:0]  run;
 		logic [11:0] level;
 		logic [2:0]  stage_x;
@@ -167,6 +170,7 @@ module dx7_egs (
 	logic [1:0]  a_run;
 	logic [2:0]  a_stage;
 	logic        a_active;
+	logic        a_start, a_off;
 	logic [5:0]  a_lcur, a_rate;
 	logic [7:0]  a_tl;
 	logic [5:0]  a_rs;
@@ -177,6 +181,7 @@ module dx7_egs (
 	logic [1:0]  b_run;
 	logic [2:0]  b_stage;
 	logic        b_active, b_off;
+	logic        b_start, b_due;
 	logic [10:0] b_am;
 	logic [11:0] b_tcur;
 	logic [4:0]  b_inc;
@@ -184,13 +189,18 @@ module dx7_egs (
 	// p1 combinational
 	wire [2:0]  q_stage = st_q.stage_x ^ 3'b100;
 	wire        q_on = on_req[slot], q_off = off_req[slot];
-	wire [2:0]  e_stage = q_on ? 3'd0 : q_off ? 3'd3 : q_stage;
+	wire [2:0]  e_stage = q_on ? 3'd0 : st_q.off ? 3'd3 : q_stage;
 	wire [4:0]  e_idx = {op, 2'b00} + e_stage[1:0];
+	// The first sample after a key-on still runs at the old stage's rate
+	wire [1:0]  r_stage = !q_on ? e_stage[1:0]
+		: q_stage[2] ? 2'd3 : q_stage[1:0];
+	wire [4:0]  r_idx = {op, 2'b00} + r_stage;
 	wire [13:0] kx = voice_pitch[voice] < RATE_BASE ? 14'd0
 		: voice_pitch[voice] - RATE_BASE;
 	wire [16:0] rs_full = 17'(rate_scale[op]) * 17'(kx);
 
 	// p2 combinational
+	wire [11:0] a_target = target_of(a_lcur, a_tl);
 	wire [6:0]  q_sum = {1'b0, a_rate} + {1'b0, a_rs};
 	wire [5:0]  q_eff = q_sum > 7'd63 ? 6'd63 : q_sum[5:0];
 
@@ -220,7 +230,9 @@ module dx7_egs (
 		// A rise to silence ends at 512. The old rate then runs on for
 		// RUN_ON samples before the next stage takes over. Audible rises
 		// don't do this (a fit to the TX7, see sim/egs_model.py).
-		if (b_active && b_run != 2'd0) begin
+		if (b_start)
+			n_level = n_fall;
+		else if (b_active && b_run != 2'd0) begin
 			n_level = n_fall;
 			n_run   = b_run - 2'd1;
 			n_adv   = b_run == 2'd1;
@@ -231,10 +243,13 @@ module dx7_egs (
 				n_adv = 1'b0;
 				n_run = RUN_ON;
 			end
-		end
+		end else if (b_stage == 3'd0 && b_level == 12'd0 && b_tcur == SILENT)
+			// A silent first stage at silence ends without a step
+			n_adv = 1'b1;
 	end
 
 	always_comb begin
+		st_d.off     = b_due;
 		st_d.run     = n_run;
 		st_d.level   = n_level;
 		st_d.stage_x = (b_stage + 3'(n_adv)) ^ 3'b100;
@@ -256,11 +271,15 @@ module dx7_egs (
 
 		if (p1) begin
 			a_level  <= st_q.level;
-			a_run    <= q_on || q_off ? 2'd0 : st_q.run;
+			a_run    <= q_on || st_q.off ? 2'd0 : st_q.run;
+			a_start  <= q_on;
+			a_off    <= q_off;
 			a_stage  <= e_stage;
-			a_active <= e_stage < 3'd3 || (e_stage == 3'd3 && !gate[voice]);
+			// A held note must not start its release before it is due
+			a_active <= e_stage < 3'd3
+				|| (e_stage == 3'd3 && !gate[voice] && !q_off);
 			a_lcur   <= eg_level[e_idx];
-			a_rate   <= eg_rate[e_idx];
+			a_rate   <= eg_rate[r_idx];
 			a_tl     <= total_level[slot];
 			a_rs     <= rs_full[16:11];
 			a_ams    <= ams[op];
@@ -271,7 +290,10 @@ module dx7_egs (
 			b_run    <= a_run;
 			b_stage  <= a_stage;
 			b_active <= a_active && a_stage != 3'd4;
-			b_tcur   <= target_of(a_lcur, a_tl);
+			b_start  <= a_start;
+			b_due    <= a_off;
+			b_tcur   <= a_stage == 3'd3 && a_target < RELEASED ? RELEASED
+				: a_target;
 			b_inc    <= inc_of(q_eff, n);
 			b_off    <= a_tl == 8'hFF;
 			// AMS 1, 2, 3: a quarter, half and all of the amp mod
@@ -329,7 +351,9 @@ module dx7_egs (
 				key_pending[voice] <= 1'b0;
 			end
 
-			// Key events are consumed by the slot's pass in p1.
+			// Key events are consumed by the slot's pass in p1. A key-off
+			// waits in the state for one more sample, so a reset pulse
+			// covers two or three of them, as on the TX7.
 			if (p1) begin
 				on_req[slot]  <= 1'b0;
 				off_req[slot] <= 1'b0;
@@ -366,7 +390,8 @@ module dx7_egs (
 					gate[key_voice]        <= data[0] && !data[1];
 					key_pending[key_voice] <= data[0] && !data[1];
 					for (int k = 0; k < 6; k++) begin
-						on_req[k * 16 + key_voice]  <= data[0] && !data[1];
+						// A key-on that no sample has seen yet still counts
+						if (!data[1]) on_req[k * 16 + key_voice] <= 1'b1;
 						off_req[k * 16 + key_voice] <= data[1];
 					end
 				end else if (addr == 8'hF2) begin

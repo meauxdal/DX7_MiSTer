@@ -41,8 +41,16 @@ Sources for the envelope (no datasheet exists):
     464 to 488 units after a fast stage: Dexed's measured hold of 480 and
     the TX7's 1210-1269 ms at q = 20. Only rises to silence do this; after
     audible ones it makes the levels worse. The count is a fit: 2 samples
-    match about as well. The TX7 sometimes starts from the other side
-    here; what decides that is not known.
+    match about as well.
+  - A release ends below RELEASED, so the voice rests a few units above
+    silence: 15 after slow rates, mostly 6 or 14 after fast ones.
+  - In the first sample after a key-on the level falls by one step of the
+    old rate, whatever the new stage wants. A key-off takes effect one
+    sample later than a key-on.
+  - A silent first stage at level 0 ends at once if no step is due.
+  Together these decide whether a voice reset leaves 0 or 512, and so
+  whether a silent first stage is skipped, waits or swallows the note. They
+  were found by a search over the TX7 recordings, not seen in the chip.
   - Rate scaling adds RS * (voice pitch - 3968) / 2048 to the rate, rounded
     down. That gives all 20 rates measured on the TX7; Dexed's whole steps
     of 3 keys are one rate too low for some notes. Not checked above note
@@ -65,6 +73,7 @@ import sys
 
 TOP, QUIET = 4080, 1536
 SILENT, RUN_ON = 1, 3    # lowest target; samples after a rise to it
+RELEASED = 16            # a release ends below this
 TICKS = (0xAA, 0xEA, 0xEE, 0xFE)    # samples with a step, by q % 4
 RATIO_BIAS, FIXED_BIAS = 960, 1024  # see the F comment in dx7_egs.sv
 AMS_SCALE = (0, 64, 128, 256)
@@ -108,6 +117,7 @@ class Egs:
         self.level = [0] * 96
         self.stage = [4] * 96
         self.run_on = [0] * 96      # samples left at the old rate
+        self.off_due = [False] * 96     # release starts next sample
         self.n = 0                  # sample counter
         self.ec = [0] * 96
 
@@ -145,8 +155,9 @@ class Egs:
                 return
             self.gate[v] = on
             for k in range(6):
-                self.on_req[k * 16 + v] = on
-                self.off_req[k * 16 + v] = bool(d & 2)
+                # A key-on that no sample has seen yet still counts
+                self.on_req[k * 16 + v] |= on
+                self.off_req[k * 16 + v] = not on
         elif a == 0xF2:
             self.mod_high = d
         elif a == 0xF3:
@@ -166,33 +177,37 @@ class Egs:
         lp += det
         return 0 if lp < 0 else min(lp, 15359)
 
-    def stage_target(self, stage, lev, tl):
-        """Override in replay experiments without changing the RTL reference."""
-        return target(lev, tl)
-
     def slot(self, s):
         v, op = s & 15, s >> 4
-        stage = self.stage[s]
-        if self.on_req[s]:
+        start = self.on_req[s]
+        stage = old = self.stage[s]
+        if start:
             stage = 0
-        elif self.off_req[s]:
+        elif self.off_due[s]:
             stage = 3
-        if self.on_req[s] or self.off_req[s]:
+        if start or self.off_due[s]:
             self.run_on[s] = 0
+        self.off_due[s] = self.off_req[s]
         self.on_req[s] = self.off_req[s] = False
-        active = (stage < 3 or (stage == 3 and not self.gate[v]))
+        active = stage < 3 or (stage == 3 and not self.gate[v]
+                               and not self.off_due[s])
         i0 = op * 4 + (stage & 3)
+        ir = op * 4 + min(old, 3) if start else i0
         kx = max(0, self.voice_pitch[v] - RATE_BASE)
-        q = min(63, self.eg_rate[i0] + ((self.rate_scale[op] * kx) >> 11))
+        q = min(63, self.eg_rate[ir] + ((self.rate_scale[op] * kx) >> 11))
         tl = self.total_level[s]
-        tcur = self.stage_target(stage, self.eg_level[i0], tl)
+        tcur = target(self.eg_level[i0], tl)
+        if stage == 3:
+            tcur = max(RELEASED, tcur)
         level = self.level[s]
         i = inc(q, self.n)
-        if active and self.run_on[s]:
+        if start:
+            level = max(0, level - i)
+        elif active and self.run_on[s]:
             level = max(0, level - i)
             self.run_on[s] -= 1
             stage += not self.run_on[s]
-        elif active and stage != 4 and i:
+        elif active and i:
             if level < tcur:
                 if stage and tcur - level < 32:
                     i = min(i, 8)
@@ -205,6 +220,8 @@ class Egs:
             else:
                 level = max(0, level - i)
                 stage += level < tcur
+        elif stage == 0 and level < tcur == SILENT:
+            stage = 1
         self.stage[s], self.level[s] = stage, level
         am = (self.amp_mod * AMS_SCALE[self.ams[op]]) >> 5
         self.ec[s] = 0 if tl == 0xFF else max(0, level - am)
@@ -344,7 +361,8 @@ def gen():
     out.append("R 800")
 
     # 5. Rises to silence at several rates, with key events before, during
-    # and after the samples that the old rate runs on
+    # and after the samples that the old rate runs on. Off and on again
+    # without a sample in between, both ways round, must not get lost.
     for q in (63, 61, 48, 45):
         for st in range(4):
             w(0x40 + st, q)
@@ -358,6 +376,12 @@ def gen():
             out.append("R 700")
             key(0, False)
             out.append("R 700")
+        for on in (True, False, True):
+            key(0, on)
+            key(0, not on)
+            out.append("R 700")
+        key(0, False)
+        out.append("R 700")
     print("\n".join(out))
 
 
