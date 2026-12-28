@@ -15,7 +15,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex] [--picture out.ppm]
-Keys: F1 F2 F3 F4 T Y F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+Keys: F1 F2 F3 F4 T Y F6 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
 ENTER KPENTER 1-6 (operator on/off), PADA PADX (joypad A and X),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
@@ -32,7 +32,8 @@ EDRATIO = 2
 FRAME = E_HZ / 60
 # DEC / INC are the Home / Delete keys (-1 / +1)
 KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F4": (0x0C, 0),
-        "T": (0x2C, 0), "Y": (0x35, 0), "F7": (0x83, 0), "F8": (0x0A, 0),
+        "T": (0x2C, 0), "Y": (0x35, 0), "F6": (0x0B, 0),
+        "F7": (0x83, 0), "F8": (0x0A, 0),
         "F9": (0x01, 0), "TAB": (0x0D, 0),
         "UP": (0x75, 1), "DOWN": (0x72, 1),
         "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "DEC": (0x6C, 1),

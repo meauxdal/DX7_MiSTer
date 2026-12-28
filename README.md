@@ -117,7 +117,7 @@ The **Directory** lists the internal or the cartridge voices. Move the yellow cu
 | `T` / `Y` with envelope graphs | Halve / double the time shown, from 0.5 to 16 seconds |
 | `F3` in Directory | Switch between internal and cartridge voices |
 | `Tab` | Open Function or return to the previous page |
-| `F7` / `F8` / `F9` in Function | Open Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
+| `F6` / `F7` / `F8` / `F9` in Function | Open Mod Wheel / Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
 | Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |
 | `Enter` in Directory | Load the voice under the yellow cursor |
 | `1`–`6` in Edit | Switch operators 1–6 on or off |
@@ -137,7 +137,7 @@ A joypad drives the Editor in either key layout, but not in Play. Assign the but
 | D-pad | Move the cursor. Hold to repeat |
 | `A` | Load the voice in Directory. Increase by 1 in Edit and Function. Hold to repeat |
 | `B` | Decrease by 1. Hold to repeat |
-| `X` | Internal / cartridge voices in Directory. Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Foot / Channel Aftertouch / Breath / general in Function |
+| `X` | Internal / cartridge voices in Directory. Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Mod Wheel / Foot / Channel Aftertouch / Breath / general in Function |
 | `Y` in Edit | Switch between LFO and Pitch EG |
 | `L` / `R` | Decrease / increase by 10 |
 | `Select` | Open Function or return to the previous page |
@@ -178,12 +178,13 @@ Use the pitch wheel on the same MIDI channel as your notes (channel 1 by default
 
 To change the range, select **Panel and Editor**, use `F10` if needed to enter Editor, then press `Tab` for Function. Select **Pitch Bend Range** with the arrow keys and adjust with `-` or `=`. Leave **Pitch Bend Step** at 0 for smooth bends. A range of 0 disables bending, and a nonzero Step forces a 12-semitone range.
 
-The **mod wheel** (CC1) starts at range 50 with Pitch on, Amplitude and EG Bias off. These are global Function settings. Each voice sets its own LFO speed and pitch modulation sensitivity. In Panel, press `F8` for Function, then `A` for range, `S` for pitch, `D` for amplitude or `F` for EG bias. Adjust with `-` or `=`. Press `F6` to return to internal voices.
+The **mod wheel** (CC1) starts at range 50 with Pitch on, Amplitude and EG Bias off. These are global Function settings. Each voice sets its own LFO speed and pitch modulation sensitivity. In Panel, press `F8` for Function, then `A` for range, `S` for pitch, `D` for amplitude or `F` for EG bias. In Editor, press `Tab` and then `F6`. Adjust with `-` or `=`. Press `F6` to return to internal voices.
 
 **Foot control** (CC4) and **channel aftertouch** (channel pressure, D0 on channel 1) start with the same pitch-only settings as the wheel. **Breath control** (CC2) starts at range 0 with all assignments off. These settings apply across Panel, Editor and Play.
 
 | Controller | Panel after `F8` (Range / Pitch / Amplitude / EG Bias) | Editor after `Tab` | Play |
 | --- | --- | --- | --- |
+| Mod wheel | `A` / `S` / `D` / `F` | `F6` | MW |
 | Foot | `G` / `H` / `J` / `K` | `F7` | FC |
 | Channel aftertouch | `B` / `N` / `M` / `,` | `F8` | AT |
 | Breath | `Z` / `X` / `C` / `V` | `F9` | BC |

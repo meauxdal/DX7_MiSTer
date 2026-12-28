@@ -13,10 +13,12 @@
   pegslow  the same, 4 to 16 s
   played   the same graph against a note that Yamaha v1.8 plays
   keys     F4, T, Y, the readout and editing with graphs, against v1.8
+  pitchkeys  the same for the pitch EG's graph
 
 diagram, eg, peg and pegslow need no firmware: the editor runs on a made-up RAM.
 
-Usage: python sim/check_editor_graphs.py [diagram|eg|scaling|peg|pegslow|played|keys ...]
+Usage: python sim/check_editor_graphs.py [diagram|eg|scaling|peg|pegslow|played|keys|
+                                             pitchkeys ...]
 The sections are independent, so they can run side by side; default all.
 """
 
@@ -429,8 +431,12 @@ def check_played():
     print("PASS: the pitch EG graph is what v1.8 does with a note")
 
 
-def check_pitch_keys(t):
-    """F2 with graphs, the readout and an edit"""
+def check_pitch_keys():
+    t = Bench()
+    t.panel(36)
+    t.panel(20)                                 # EG rate
+    t.key("F4", .3)
+
     def rows():
         return [v.ljust(40) for v in t.ed.text().splitlines()]
 
@@ -496,7 +502,6 @@ def check_keys():
     t.key("F3", .8)                             # scaling, still graphs
     t.wait("scaling", lambda: rows()[r + 4].ljust(40)[
         c + 14:c + 16] in ("BP", "Lc"))
-    check_pitch_keys(t)
     t.key("F4", .4)                             # back to numbers
     assert "Lft" in rows()[9] and not any(
         "#" in p for p in graph(t.ed, op))
@@ -509,7 +514,8 @@ def check_keys():
 CHECKS = {"diagram": check_diagram, "eg": check_eg,
           "scaling": check_scaling, "peg": check_peg,
           "pegslow": lambda: check_peg(range(3, 6)),
-          "played": check_played, "keys": check_keys}
+          "played": check_played, "keys": check_keys,
+          "pitchkeys": check_pitch_keys}
 
 if __name__ == "__main__":
     for section in sys.argv[1:] or CHECKS:

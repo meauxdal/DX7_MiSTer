@@ -44,7 +44,7 @@ def main():
     assert not any(t.ed.bmp[9 * 320:])
     t.key("TAB", .6)
     t.wait("Function", lambda: t.page("Function"))
-    for title in ("Foot Controller", "Channel Aftertouch",
+    for title in ("Mod Wheel", "Foot Controller", "Channel Aftertouch",
                   "Breath Controller"):
         t.key("PADX")
         t.wait(title, lambda: title in t.ed.text())

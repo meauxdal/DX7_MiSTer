@@ -16,7 +16,7 @@
 ; F10 hands the PC keyboard to the editor (rows 0-1 say which).
 ; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, F3
 ; swaps the operators' EGs and keyboard scaling, F4 their numbers and
-; graphs (T and Y change the graphs' time scale), and F7-F9
+; graphs (T and Y change the graphs' time scale), and F6-F9
 ; toggle controller settings in Function.
 ; the cursor keys move the Edit page cursor, 1-6 switch operators, and
 ; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
@@ -68,8 +68,8 @@ BENDRNG	equ	$2328			; pitch bend range, in semitones
 BENDSTEP equ	$2329			; 0 continuous, otherwise stepped
 MIDICH	equ	$2573			; M_MIDI_RX_CH, 0-15
 PORTIME	equ	$257D			; portamento time, 0-99
-FOOTF	equ	$2330			; foot controller assignments
-FOOTR	equ	$2338			; foot controller range
+WHEELF	equ	$232E			; controller assignments: mod wheel, then
+WHEELR	equ	$2336			; foot, breath, aftertouch; and ranges
 ; the firmware CPU's on-chip RAM $80-$FF, copied to $3000-$307F
 FWRAM	equ	$3000-$80
 FW_KBD	equ	FWRAM+$94		; E24/E25 left (0) / right ($FF)
@@ -154,7 +154,7 @@ num	rmb	1			; voice number, BCD
 vno	rmb	1			; voice index 0-47
 cur	rmb	1			; current voice 0-31, $FF: not in this Directory
 fwok	rmb	1			; STAT bit 1 this frame
-shown	rmb	1			; opview << 7 | keys << 6 | page << 4 | funcview << 2 | fwok | pitchview
+shown	rmb	1			; opview << 7 | keys << 6 | page << 4 | fwok | pitchview
 page	rmb	1			; 0 Directory, 1 Edit, 2 Function
 voicepg	rmb	1			; most recent Directory or Edit view
 prevmd	rmb	1			; INMODE last frame
@@ -162,7 +162,7 @@ prevpar	rmb	1			; last edit parameter, $FF outside edit mode
 pitchview rmb	1			; block B: 0 LFO, 1 Pitch EG
 opview	rmb	1			; operators: 0 EG, 1 keyboard scaling
 nfld	rmb	1			; fields in this view
-funcview rmb	1			; 0 general, 1 foot, 2 breath, 3 aftertouch
+funcview rmb	1			; 0 general, 1 mod wheel, 2 foot, 3 breath, 4 aftertouch
 arg	rmb	1			; value argument
 tmp	rmb	2
 dig	rmb	4			; decimal digits
@@ -190,7 +190,7 @@ prevcrt	rmb	1			; CRTINT last frame
 opkeys	rmb	1			; operator buttons to press, bit 0 = OP1
 graph	rmb	1			; operators: 0 numbers, 1 graphs
 tscale	rmb	1			; graph width: 0.5 s << tscale
-shown2	rmb	1			; tscale << 1 | graph
+shown2	rmb	1			; funcview << 4 | tscale << 1 | graph
 gx	rmb	1			; pixel, relative to the buffer
 gy	rmb	1
 ghgt	rmb	1			; line length
@@ -274,11 +274,6 @@ fr_lay:	ldaa	page			; firmware there or not, other page:
 	asla
 	oraa	fwok			; new layout
 	oraa	pitchview
-	ldab	funcview
-	aslb
-	aslb
-	stab	tmp
-	oraa	tmp
 	staa	tmp
 	ldaa	STAT			; the help depends on who has the keys
 	anda	#4
@@ -290,7 +285,11 @@ fr_lay:	ldaa	page			; firmware there or not, other page:
 	tst	opview
 	beq	fr_op
 	oraa	#$80
-fr_op:	ldab	tscale
+fr_op:	ldab	funcview
+	aslb
+	aslb
+	aslb
+	orab	tscale
 	aslb
 	orab	graph
 	cmpa	shown
@@ -615,6 +614,9 @@ kp_dirv:
 	rts
 kp_ctrlkeys:
 	ldaa	#1
+	cmpb	#$0B			; F6 mod wheel
+	beq	kp_ctrl
+	inca
 	cmpb	#$83			; F7 foot
 	beq	kp_ctrl
 	inca
@@ -763,7 +765,7 @@ kg_set:	staa	tscale
 	rts
 ; joypad: A loads a voice in the Directory and is +1 elsewhere; X shows
 ; the page's next view (Directory: internal, cartridge; Edit: EG, EG graphs, scaling, scaling graphs;
-; Function: foot, aftertouch, breath, general)
+; Function: mod wheel, foot, aftertouch, breath, general)
 kp_pad:	cmpb	#PAD_X
 	bhi	pd_end
 	beq	kp_padx
@@ -793,7 +795,7 @@ kp_padf:
 	ldaa	0,x
 	jmp	kp_view
 padviews:
-	fcb	1,3,0,2
+	fcb	1,2,4,0,3
 
 ; move: A = direction (0 up, 1 down, 2 left, 3 right)
 move:
@@ -1291,7 +1293,7 @@ fu_range:
 	jsr	put2
 	jmp	ev_cur
 
-; Four consecutive Function buttons per controller, starting at button 21.
+; Four consecutive Function buttons per controller, starting at button 17.
 ctrl_offset:
 	ldaa	funcview
 	deca
@@ -1306,11 +1308,11 @@ ctrl_draw:
 	stx	dst
 	ldab	funcview
 	aslb
-	ldx	#FOOTF-2
+	ldx	#WHEELF-2
 	abx
 	ldaa	0,x
 	staa	tmp+1
-	ldaa	FOOTR-FOOTF,x
+	ldaa	WHEELR-WHEELF,x
 	jsr	put2
 	ldx	#pos(9,FUNC_COL)
 	stx	dst
@@ -1348,13 +1350,13 @@ funfields:
 
 ctrlfields:
 	fdb	pos(7,FUNC_COL)
-	fcb	2,20,$FF,0,0,0,0,1,0,0	; Foot range, Function button 21
+	fcb	2,16,$FF,0,0,0,0,1,0,0	; Mod wheel range, Function button 17
 	fdb	pos(9,FUNC_COL)
-	fcb	3,21,$FF,0,0,0,1,2,1,1	; Foot pitch, button 22
+	fcb	3,17,$FF,0,0,0,1,2,1,1	; its pitch, button 18
 	fdb	pos(11,FUNC_COL)
-	fcb	3,22,$FF,0,0,0,2,3,2,2	; Foot amplitude, button 23
+	fcb	3,18,$FF,0,0,0,2,3,2,2	; its amplitude, button 19
 	fdb	pos(13,FUNC_COL)
-	fcb	3,23,$FF,0,0,0,3,4,3,3	; Foot EG bias, button 24
+	fcb	3,19,$FF,0,0,0,3,4,3,3	; its EG bias, button 20
 
 ; ------------------------------------------------------------ Edit page
 edit_draw:
@@ -3105,7 +3107,7 @@ t_func:
 	fcb	0
 	fdb	pos(17,2)
 	fcb	A_HELP
-	fcc	"F7 Foot   F8 Aftertouch   F9 Breath"
+	fcc	"F6 Wheel  F7 Foot  F8 Touch  F9 Breath"
 	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP
@@ -3114,7 +3116,13 @@ t_func:
 	fdb	0
 
 titles:
-	fdb	t_foot,t_breath,t_after
+	fdb	t_wheel,t_foot,t_breath,t_after
+t_wheel:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"Mod Wheel"
+	fcb	0
+	fdb	0
 t_foot:
 	fdb	pos(2,0)
 	fcb	A_HEAD
@@ -3160,7 +3168,7 @@ t_controller:
 	fcb	0
 	fdb	pos(24,1)
 	fcb	A_HELP
-	fcc	"Repeat F7/F8/F9 for Function"
+	fcc	"Repeat F6/F7/F8/F9 for Function"
 	fcb	0
 	fdb	0
 

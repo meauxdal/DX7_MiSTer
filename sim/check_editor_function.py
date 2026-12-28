@@ -4,7 +4,7 @@
 #
 """Check the Function page against Yamaha v1.8 after building the editor ROM.
 
-Usage: python sim/check_editor_function.py [settings|trips|controllers ...]
+Usage: python sim/check_editor_function.py [settings|trips|wheel|foot|aftertouch|breath ...]
 The sections are independent, so they can run side by side; default all.
 """
 
@@ -12,6 +12,14 @@ import sys
 from pathlib import Path
 
 from editor_board import Board, Editor, KEYS, run
+
+
+# key, title, first Function button, address of the range, range at first
+CONTROLLERS = {
+    "wheel": ("F6", "Mod Wheel", 17, 0x1336, 50),
+    "foot": ("F7", "Foot Controller", 21, 0x1338, 50),
+    "aftertouch": ("F8", "Channel Aftertouch", 29, 0x133C, 50),
+    "breath": ("F9", "Breath Controller", 25, 0x133A, 0)}
 
 
 def check_section(section):
@@ -125,32 +133,42 @@ def check_section(section):
         print("PASS: Glissando, Portamento Time, panel cursor sync, "
               "and Directory/Edit round trips")
     else:
-        for shortcut, label, button, addr, initial in (
-                ("F7", "Foot Controller", 21, 0x1338, 50),
-                ("F8", "Channel Aftertouch", 29, 0x133C, 50),
-                ("F9", "Breath Controller", 25, 0x133A, 0)):
-            key(shortcut)
-            assert label in editor.text()
-            check(button, 7, f"{initial:02d}", "RANGE")
-            key("INC")
-            assert board.ram[addr] == initial + 1
-            check(button, 7, f"{initial+1:02d}", "RANGE")
-            for index in range(3):
-                key("DOWN")
-                was_on = index == 0 and initial != 0
-                row = 9 + index * 2
-                check(button + index + 1, row, "on" if was_on else "off",
-                      "ON" if was_on else "OFF")
-                key("DEC" if was_on else "INC")
-                assert bool(board.ram[addr - 8] & (1 << index)) != was_on
-                check(button + index + 1, row, "off" if was_on else "on",
-                      "OFF" if was_on else "ON")
-            print("PASS:", label, "range, pitch, amplitude and EG bias")
-        key("F9")
+        shortcut, label, button, addr, initial = CONTROLLERS[section]
+        others = {a: board.ram[a] for a in range(0x132E, 0x133E, 2)
+                  if a not in (addr, addr - 8)}
+        key(shortcut)
+        assert editor.text().splitlines()[2].startswith(label)
+        check(button, 7, f"{initial:02d}", "RANGE")
+        key("INC")
+        assert board.ram[addr] == initial + 1
+        check(button, 7, f"{initial+1:02d}", "RANGE")
+        for index in range(3):
+            key("DOWN")
+            was_on = index == 0 and initial != 0
+            row = 9 + index * 2
+            check(button + index + 1, row, "on" if was_on else "off",
+                  "ON" if was_on else "OFF")
+            key("DEC" if was_on else "INC")
+            assert bool(board.ram[addr - 8] & (1 << index)) != was_on
+            check(button + index + 1, row, "off" if was_on else "on",
+                  "OFF" if was_on else "ON")
+        assert others == {a: board.ram[a] for a in others}, "another changed"
+        key(shortcut)
         check(2, 5, "Poly", "POLY MODE")
+        # straight from one controller to the next, and back
+        for name in ("wheel", "aftertouch", section):
+            if editor.text().splitlines()[2].startswith(CONTROLLERS[name][1]):
+                continue
+            key(CONTROLLERS[name][0])
+            assert editor.text().splitlines()[2].startswith(
+                CONTROLLERS[name][1])
+            check(CONTROLLERS[name][2], 7,
+                  f"{board.ram[CONTROLLERS[name][3]]:02d}", "RANGE")
+        print("PASS:", label, "range, pitch, amplitude and EG bias")
 
 
 if __name__ == "__main__":
-    for name in sys.argv[1:] or ("settings", "trips", "controllers"):
-        assert name in ("settings", "trips", "controllers"), name
+    sections = ("settings", "trips", *CONTROLLERS)
+    for name in sys.argv[1:] or sections:
+        assert name in sections, name
         check_section(name)
