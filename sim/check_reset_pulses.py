@@ -26,7 +26,8 @@ def main():
         for release in (38, 48, 63):
             for model in (Egs, CancelPending, CancelOnTick):
                 levels = [reset(model, attack, release, p) for p in range(512)]
-                assert set(levels) <= {0, 512}
+                # A rise ends at 512, less up to 48 while the old rate runs on
+                assert all(v == 0 or 464 <= v <= 512 for v in levels)
                 expected = 512
                 if attack == 12:
                     if model is Egs:

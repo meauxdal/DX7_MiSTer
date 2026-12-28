@@ -96,7 +96,7 @@ def replay(rows, phase, model=Egs):
                 stage = e.stage[80]
                 if stage == 4 or (stage == 3 and e.gate[0]):
                     n = stop  # finished or sustaining until the next write
-                elif not e.rate_scale[5]:
+                elif not e.rate_scale[5] and not e.run_on[80]:
                     # Below q48, inc() is zero off this sample grid.
                     q = e.eg_rate[20 + stage]
                     mask = (1 << max(0, 11 - q // 4)) - 1

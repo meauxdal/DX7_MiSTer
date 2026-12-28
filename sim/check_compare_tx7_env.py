@@ -29,7 +29,7 @@ import make_tx7_test as mt                      # noqa: E402
 OUT = os.path.join(HERE, "out", "tx7cmp")
 RATE = 48000
 START = 1.234
-FAULTS = [("return max(1, TOP - lev * 64 - tl * 16)",
+FAULTS = [("return max(SILENT, TOP - lev * 64 - tl * 16)",
            "return max(1, TOP - lev * 64 - tl * 16 + 20 * (tl > 60))"),
           ("        q = min(63, self.eg_rate[i0] +",
            "        q = min(63, self.eg_rate[i0] + (i0 & 3 == 1) +"),

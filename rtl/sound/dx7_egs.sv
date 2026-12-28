@@ -39,6 +39,8 @@ module dx7_egs (
 	// Envelope constants, Q8 log2 levels (see sim/egs_model.py)
 	localparam logic [11:0] LEVEL_TOP = 12'd4080;  // L 99, TL 0
 	localparam logic [11:0] QUIET     = 12'd1536;  // coarse attack below
+	localparam logic [11:0] SILENT    = 12'd1;     // lowest target
+	localparam logic [1:0]  RUN_ON    = 2'd3;      // see n_run below
 
 	// Voice pitches where rate scaling starts and detune ends
 	localparam logic [13:0] RATE_BASE  = 14'd3968;
@@ -92,9 +94,10 @@ module dx7_egs (
 	assign kon = op == 0 ? key_pending[voice] : key_frame[voice];
 
 	// ------------------------------------------------------ envelope state
-	// Per slot: level and stage (stored with bit 2 inverted, so a cleared
-	// RAM reads as stage 4 = finished).
+	// Per slot: samples left at the old rate, level and stage (stored with
+	// bit 2 inverted, so a cleared RAM reads as stage 4 = finished).
 	typedef struct packed {
+		logic [1:0]  run;
 		logic [11:0] level;
 		logic [2:0]  stage_x;
 	} eg_t;
@@ -123,7 +126,7 @@ module dx7_egs (
 		logic signed [14:0] t;
 		t = $signed({3'b000, LEVEL_TOP}) - $signed({3'b000, lev, 6'b0})
 			- $signed({3'b000, tl, 4'b0});
-		return t < 15'sd1 ? 12'd1 : t[11:0];
+		return t < 15'sd1 ? SILENT : t[11:0];
 	endfunction
 
 	// Step of a rate in sample n: 0.2819 dB/s at rate 0, doubling every 4
@@ -161,6 +164,7 @@ module dx7_egs (
 
 	// p1 registers
 	logic [11:0] a_level;
+	logic [1:0]  a_run;
 	logic [2:0]  a_stage;
 	logic        a_active;
 	logic [5:0]  a_lcur, a_rate;
@@ -170,6 +174,7 @@ module dx7_egs (
 
 	// p2 registers
 	logic [11:0] b_level;
+	logic [1:0]  b_run;
 	logic [2:0]  b_stage;
 	logic        b_active, b_off;
 	logic [10:0] b_am;
@@ -205,18 +210,32 @@ module dx7_egs (
 
 	logic [11:0] n_level;
 	logic        n_adv;
+	logic [1:0]  n_run;
 	logic [11:0] ec_r;
 
 	always_comb begin
 		n_level = b_level;
 		n_adv   = 1'b0;
-		if (b_active && b_inc != 5'd0) begin
+		n_run   = b_run;
+		// A rise to silence ends at 512. The old rate then runs on for
+		// RUN_ON samples before the next stage takes over. Audible rises
+		// don't do this (a fit to the TX7, see sim/egs_model.py).
+		if (b_active && b_run != 2'd0) begin
+			n_level = n_fall;
+			n_run   = b_run - 2'd1;
+			n_adv   = b_run == 2'd1;
+		end else if (b_active && b_inc != 5'd0) begin
 			n_level = rising ? n_rise : n_fall;
 			n_adv   = rising ? n_rise >= b_tcur : n_fall < b_tcur;
+			if (rising && n_adv && b_tcur == SILENT) begin
+				n_adv = 1'b0;
+				n_run = RUN_ON;
+			end
 		end
 	end
 
 	always_comb begin
+		st_d.run     = n_run;
 		st_d.level   = n_level;
 		st_d.stage_x = (b_stage + 3'(n_adv)) ^ 3'b100;
 		if (clr) st_d = '0;
@@ -237,6 +256,7 @@ module dx7_egs (
 
 		if (p1) begin
 			a_level  <= st_q.level;
+			a_run    <= q_on || q_off ? 2'd0 : st_q.run;
 			a_stage  <= e_stage;
 			a_active <= e_stage < 3'd3 || (e_stage == 3'd3 && !gate[voice]);
 			a_lcur   <= eg_level[e_idx];
@@ -248,6 +268,7 @@ module dx7_egs (
 
 		if (p2) begin
 			b_level  <= a_level;
+			b_run    <= a_run;
 			b_stage  <= a_stage;
 			b_active <= a_active && a_stage != 3'd4;
 			b_tcur   <= target_of(a_lcur, a_tl);

@@ -164,10 +164,7 @@ The exact order of events at a stage change is not known: 720 variants of steppi
 
 ### Silent stages and voice reuse
 
-A rise from 0 to the minimum target of 1 ends at 512, still inaudible.
-The next silent stage must fall from there. Starting the attack at 512
-instead reverses the two directions and can turn a delay into a missing
-note or an immediate attack.
+A rise from 0 to the minimum target of 1 ends at 512, still inaudible. The old rate then runs on for 3 samples (`RUN_ON`, since 2026-12-27), and the next silent stage must fall from there. Starting the attack at 512 instead reverses the two directions and can turn a delay into a missing note or an immediate attack.
 
 Both firmware models reuse voice 1 for CC126 value 1. A voice dump sends
 off, on, off to each voice. The firmware also writes off before the actual
@@ -175,15 +172,7 @@ note. In the original FPGA recording both q20 double-silence notes started
 immediately. Replaying the DX7 writes showed that the last off could restart
 a finished release at 0 and raise the level to 512 before the note.
 
-The EGS now starts release only when the gate falls. This is an inference
-from the recordings. Run `python sim/check_silent_stages.py` to compare
-onsets with the TX7. Unlike testing each note in isolation, this keeps the
-EGS running through the preceding release, voice dump and pre-note off.
-The short replay gives about 1.33 s at q20 (TX7 1.22 and 1.27 s) and
-immediate attacks at q12 with two silent stages. With only L1 silent,
-q12 and q16 after a fast release still miss the attack, and q4 after a
-slow release starts about 0.21 s early. Repeat the recording on hardware
-before treating the model's timing as verified.
+The EGS now starts release only when the gate falls. This is an inference from the recordings. Run `python sim/check_silent_stages.py` to compare onsets with the TX7. Unlike testing each note in isolation, this keeps the EGS running through the preceding release, voice dump and pre-note off. The short replay gave about 1.33 s at q20 before the run-on was added, and gives 1.21-1.23 s with it (TX7 1.22 and 1.27 s) and immediate attacks at q12 with two silent stages. With only L1 silent, q12 and q16 after a fast release still miss the attack, and q4 after a slow release starts about 0.21 s early. Repeat the recording on hardware before treating the model's timing as verified.
 
 ### Recording the silent attacks
 
@@ -408,6 +397,6 @@ Replaying the narrow rule through the silent probes, without C:
 - **B alone is a clean gain.** It moves both q20 delays in env2, all six delayed doubles after a q63 attack in env4 and the 11 in the env6 control into the TX7's range. No probe loses more than 15 points of predicted chance. Three samples give about 1229 ms and two about 1270 ms; the TX7's median is 1239 ms.
 - **A is not ready,** although its total is better. It corrects the repeats after a slow release, but turns the reloads after one from always silent, as on the TX7, to never silent: four in env3 and three in env2. Ending the release at 16 while muted as well restores those, but then spoils the fast releases in env3 and env4. Something about the reset pulse is still missing, probably the same thing that causes the climb.
 
-The EGS model and RTL are still unchanged.
+B with 3 samples is now in `sim/egs_model.py` and `rtl/sound/dx7_egs.sv`, as a 2-bit counter per slot that any key event clears. "Current EGS" in the tables above means the version before it. `check_silent_stages.py` gives 1208-1231 ms for the delayed doubles of env2 and env4 over 8 phases. After a fast release a silenced voice now rests at 464 to 472 instead of 512, which changes no outcome in these probes.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
