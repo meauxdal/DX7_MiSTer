@@ -26,8 +26,10 @@
 //   $5004        read: bit 0 extended (E0) code, bit 1 pressed (0 =
 //                released), bit 7 a key event is waiting
 //                write: anything clears bit 7
+//   $5005        write: bit 0 reference card open
 //   $5006        write: press (bit 7 = 1) or release (bit 7 = 0) panel
 //                switch n (bits 5-0, as dx7_panel_kbd: code $50 + n)
+//   $5007        read/write: panel data entry slider (ADC channel 0)
 //   $6000-$6FFF  the cartridge, read only
 //   $8000-$9FFF  write: graphics laid over the screen. Pixel row p (0-7)
 //                of cell n (0-1023) at $8000 + 8n + p, bit 5 = left
@@ -64,6 +66,10 @@ module dx7_editor #(
 	input  logic [10:0] key,
 	input  logic        key_en,
 	output logic [47:0] sw_inj,
+	output logic        card_open,
+	input  logic [7:0]  slider,
+	output logic        slider_wr,
+	output logic [7:0]  slider_data,
 
 	// joypad key presses, waiting until taken; independent of key_en
 	input  logic        pad_valid,
@@ -169,11 +175,18 @@ module dx7_editor #(
 	// key event latch: the program polls it often enough for typing
 	logic       key_t, kev_v;
 	logic [9:0] kev;
-	wire        key_new = key_t != key[10] && key_en;
+	// Esc reaches either owner. Ignore typematic and keep a short tap
+	// latched across the longer screen redraws.
+	logic       esc_down;
+	wire        esc = key[8:0] == 9'h076;
+	wire        key_new = key_t != key[10] &&
+	                      (esc ? key[9] && !esc_down : key_en && !card_open);
 	wire        key_ack = wr && sel_io && addr[3:0] == 4'd4;
 	assign pad_take = pad_valid && !kev_v && !key_new && !key_ack && !reset;
 	always_ff @(posedge clk) begin
 		key_t <= key[10];
+		if (reset) esc_down <= 0;
+		else if (key_t != key[10] && esc) esc_down <= key[9];
 		if (reset)
 			kev_v <= 1'b0;
 		else if (key_new) begin
@@ -193,12 +206,19 @@ module dx7_editor #(
 		else if (wr && sel_io && addr[3:0] == 4'd6 && dout[5:0] < 6'd48)
 			sw_inj[dout[5:0]] <= dout[7];
 
+	assign slider_wr = wr && sel_io && addr[3:0] == 4'd7;
+	assign slider_data = dout;
+	always_ff @(posedge clk)
+		if (reset) card_open <= 0;
+		else if (wr && sel_io && addr[3:0] == 4'd5) card_open <= dout[0];
+
 	logic [7:0] io_q;
 	always_comb
 		case (addr[3:0])
 			4'd0:    io_q = {3'd0, bank_error, cart_in, key_en, rom_ok, vblank};
 			4'd1:    io_q = led_l;
 			4'd2:    io_q = led_r;
+			4'd7:    io_q = slider;
 			4'd3:    io_q = kev[7:0];
 			4'd4:    io_q = {kev_v, 5'd0, kev[9], kev[8]};
 			default: io_q = 8'hFF;

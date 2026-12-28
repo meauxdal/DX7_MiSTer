@@ -6,7 +6,7 @@ module dx7_play_display (
 	input logic clk, ce,
 	input logic [9:0] x, y,
 	input logic [15:0] gate,
-	input logic midi_act, rom_ok, bank_error,
+	input logic midi_act, rom_ok, bank_error, card,
 	input logic signed [2:0] octave,
 	output logic [12:0] addr,
 	input logic [7:0] q,
@@ -72,8 +72,8 @@ module dx7_play_display (
 	localparam logic [319:0] ROW23 = "  VOICES                                ";
 	localparam logic [319:0] ROW24 = "  PB     MW     FC     BC     AT        ";
 	localparam logic [319:0] ROW25 = "  MIDI      SUSTAIN      OCTAVE         ";
-	localparam logic [319:0] ROW28 = "  KEYS Z-M Q-I PLAY  LEFT/RIGHT VOICE   ";
-	localparam logic [319:0] ROW29 = "  UP/DOWN OCTAVE   F11 PANEL/EDITOR     ";
+	localparam logic [319:0] ROW28 = "  LEFT/RIGHT VOICE    UP/DOWN OCTAVE    ";
+	localparam logic [319:0] ROW29 = "  F11 PANEL/EDITOR          ESC HELP    ";
 
 	localparam logic [319:0] REJECTED = "  BANK REJECTED - VOICES UNCHANGED      ";
 	localparam logic [319:0] READY = "  BANK  INTERNAL                        ";
@@ -106,6 +106,27 @@ module dx7_play_display (
 		digits = controller >= 100 ? {"1", dec2(controller - 7'd100)} :
 		                             {"0", dec2(controller)};
 
+		// Leave voice, gates and live controller readouts visible.
+		if (card && ((row >= 6 && row <= 21) || row >= 28)) begin
+			title0 = row == 6 || row == 8 || row == 15 || row == 19 || row == 29;
+			case (row)
+				5'd6: ch0 = sat("  PLAY   /   CONTROLS                   ", col);
+				5'd8: ch0 = sat("  MUSICAL KEYBOARD                      ", col);
+				5'd9: ch0 = sat("  Z S X D C V G B H N J M ,   LOWER     ", col);
+				5'd10: ch0 = sat("  Q 2 W 3 E R 5 T 6 Y 7 U I   UPPER     ", col);
+				5'd12: ch0 = sat("  COMMA AND Q SHARE MIDDLE C AT +0      ", col);
+				5'd13: ch0 = sat("  UP / DOWN      SHIFT OCTAVE           ", col);
+				5'd15: ch0 = sat("  INTERNAL VOICES                       ", col);
+				5'd16: ch0 = sat("  LEFT / RIGHT   PREVIOUS / NEXT        ", col);
+				5'd17: ch0 = sat("  CHANGING VOICE LOSES UNSAVED EDITS    ", col);
+				5'd19: ch0 = sat("  MIDI CONTROLLERS                      ", col);
+				5'd20: ch0 = sat("  PB PITCH BEND    MW MOD WHEEL         ", col);
+				5'd21: ch0 = sat("  FC FOOT   BC BREATH   AT AFTERTOUCH   ", col);
+				5'd28: ch0 = sat("  F11 PANEL / EDITOR                    ", col);
+				5'd29: ch0 = sat("  ESC RETURN TO PLAY                    ", col);
+				default: ;
+			endcase
+		end else
 		// bank list: rows 6..21, entries at cols 2..14 and 21..33
 		if (row >= 5'd6 && row <= 5'd21 && ((col >= 6'd2 && col < 6'd15) || (col >= 6'd21 && col < 6'd34))) begin
 			lv = {col >= 6'd21, 4'(row - 5'd6)};

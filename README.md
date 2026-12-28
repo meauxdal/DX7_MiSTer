@@ -69,7 +69,7 @@ What the DX7 writes goes into the file a second later. A `.syx` file stays a val
 
 ## Play mode
 
-**Interface → Play** turns the PC keyboard into a two-octave musical keyboard. `F11` switches between Play and Panel and Editor without opening the OSD. The screen lists all 32 internal voices and highlights the current sound. Each `#` marks an active note gate. MIDI remains active, so you can also browse sounds with the arrow keys while playing a MIDI keyboard.
+**Interface → Play** turns the PC keyboard into a two-octave musical keyboard. `F11` switches between Play and Panel and Editor without opening the OSD. Press `Esc` for the Play reference card and `Esc` again to return. You can keep playing with the card open. The screen lists all 32 internal voices and highlights the current sound. Each `#` marks an active note gate. MIDI remains active, so you can also browse sounds with the arrow keys while playing a MIDI keyboard.
 
 | Keys | Action |
 | --- | --- |
@@ -84,7 +84,7 @@ Below the voices, **PB** shows pitch bend (064 at center), **MW** mod wheel (CC1
 
 ## Panel and Editor
 
-Choose **Interface → Panel and Editor** (the default) in the OSD, or press `F11` to switch between it and Play. Press `F10` to switch between the two key layouts. Check the **Panel** or **Editor** label at the top of the screen before using the function keys. In both layouts the PC keyboard controls the synth and you can play notes over MIDI.
+Choose **Interface → Panel and Editor** (the default) in the OSD, or press `F11` to switch between it and Play. Press `F10` to switch between the two key layouts. Check the **Panel** or **Editor** label at the top of the screen before using the function keys. Press `Esc` to turn the screen over for the active keyboard’s reference card. Press `Esc` again to return. MIDI stays live. In both layouts the PC keyboard controls the synth and you can play notes over MIDI.
 
 ### Panel keys
 
@@ -106,7 +106,7 @@ Press `F6` for internal memory, then press a voice button. For example, `F6` the
 
 ### Editor keys
 
-The bottom row shows how to switch pages or keyboards. The hints above it follow the active keyboard. In Edit, `F2`, `F3` and `F4` name the view you’ll see after pressing the key. For example, `F4 Nums` returns from graphs to numbers. The `E` number on the next line identifies the DX7 edit button selected in the firmware.
+Directory, Edit and Function each have an `Esc` card. In Edit, the `E` number above the navigation keys identifies the DX7 button selected in the firmware.
 
 The **Directory** lists the internal or the cartridge voices. Move the yellow cursor with the arrow keys and press `Enter` to load that voice. Loading a voice replaces any unsaved edits. Moving the cursor does not. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento. The numbers 2–7 beside these settings are DX7 panel buttons. Use Up and Down to select a setting in Editor.
 
@@ -126,10 +126,13 @@ The **Directory** lists the internal or the cartridge voices. Move the yellow cu
 | Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |
 | `Enter` in Directory | Load the voice under the yellow cursor |
 | `1`–`6` in Edit | Switch operators 1–6 on or off |
-| `-` / `=` or `Home` / `Delete` | Decrease / increase by 1 |
-| `Page Down` / `Page Up` or `Insert` + `Home` / `Delete` | Decrease / increase by 10 |
+| `Home` / `End` in Directory | First / last voice |
+| `Page Up` / `Page Down` in Directory | Switch columns, staying on the same row |
+| `-` / `=` in Edit or Function | Decrease / increase by 1 |
+| `Page Down` / `Page Up` in Edit or Function | Decrease / increase by 10 |
+| `Home` / `End` in Edit or Function | Maximum / minimum using the DX7 data entry slider |
 
-**Name** opens the DX7’s character entry mode. Type letters (shown in capitals), digits, spaces, hyphens or periods. Left and Right move the cursor. Each character replaces the one under the cursor. Press `Enter` to finish. The name stays in the edit buffer until you store the voice.
+**Name** opens the DX7’s character entry mode. Type letters (shown in capitals), digits, spaces, hyphens or periods. Left and Right move the cursor. Each character replaces the one under the cursor. Press `Enter` or `Esc` to finish. The name stays in the edit buffer until you store the voice.
 
 **Store and Recall** both ask for confirmation. Press `Enter` to proceed or `Esc` to cancel. Store overwrites the yellow slot in the displayed bank. First turn off internal memory protection in Panel with `F2`, then `-`, or follow the cartridge instructions above. Return to Editor with `F10`. Recall replaces the current edit with the firmware’s saved edit, for example after loading another voice.
 

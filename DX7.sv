@@ -350,6 +350,9 @@ syx_stream syx
 
 wire [47:0] sw_kbd, sw_ed;
 wire play = status[17];
+wire card_open, slider_wr;
+wire [7:0] slider_data;
+reg play_card = 0, esc_down = 0;
 wire [47:0] sw_play;
 wire [47:0] sw = play ? sw_play : sw_kbd | sw_ed;
 wire [60:0] key_brk, key_mk;
@@ -370,6 +373,13 @@ reg kbd_ed = 0;
 reg ps2_t;
 always @(posedge clk_sys) begin
 	ps2_t <= ps2_key[10];
+	if (reset || !play) begin
+		play_card <= 0;
+		esc_down <= 0;
+	end else if (ps2_t != ps2_key[10] && ps2_key[8:0] == 9'h076) begin
+		esc_down <= ps2_key[9];
+		if (ps2_key[9] && !esc_down) play_card <= ~play_card;
+	end
 	play_swap <= ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h278;
 	if (!play && ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h209)
 		kbd_ed <= ~kbd_ed;
@@ -377,7 +387,8 @@ end
 
 dx7_panel_kbd panel
 (
-	.clk(clk_sys), .reset(reset), .ps2_key(ps2_key), .en(!play && !kbd_ed),
+	.clk(clk_sys), .reset(reset), .ps2_key(ps2_key), .en(!play && !kbd_ed && !card_open),
+	.slider_wr(slider_wr), .slider_data(slider_data),
 	.sw(sw_kbd), .slider(slider)
 );
 
@@ -549,7 +560,8 @@ dx7_editor editor
 	.dx_a(ed_a), .dx_q(ed_q),
 	.cart_in(cart_in), .cart_a(ed_cart_a), .cart_q(ed_cart_q),
 	.bank_error(bank_error), .vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
-	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed),
+	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed), .card_open(card_open),
+	.slider(slider), .slider_wr(slider_wr), .slider_data(slider_data),
 	.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),
 	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
 	.bmp_a(bmp_a), .bmp_q(bmp_q)
@@ -565,7 +577,7 @@ dx7_play_display play_display (
 	.clk(clk_sys), .ce(ce_pix), .x(x), .y(y), .gate(gates),
 	.bank_error(bank_error), .midi_act(LED_USER), .rom_ok(rom_ok && sub_ok), .octave(octave),
 	.addr(play_a), .q(ed_q), .cur_prog(program_no), .need_int(need_int),
-	.rgb(play_rgb)
+	.card(play_card), .rgb(play_rgb)
 );
 
 dx7_video video

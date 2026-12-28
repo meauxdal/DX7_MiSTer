@@ -24,6 +24,8 @@ module dx7_panel_kbd #(
 	input  logic [10:0] ps2_key,
 	input  logic        en,
 	output logic [47:0] sw,
+	input  logic        slider_wr,
+	input  logic [7:0]  slider_data,
 	output logic [7:0]  slider
 );
 	logic       toggle_q;
@@ -61,7 +63,6 @@ module dx7_panel_kbd #(
 			sl_dn  <= 1'b0;
 			sl_up  <= 1'b0;
 			div    <= '0;
-			if (reset) slider <= 8'h00;
 		end else begin
 			if (toggle_q != ps2_key[10]) begin
 				if (idx != 6'd63)
@@ -70,10 +71,12 @@ module dx7_panel_kbd #(
 				if (!ps2_key[8] && ps2_key[7:0] == 8'h5B) sl_up <= ps2_key[9];
 			end
 			div <= div == STEP - 1 ? '0 : div + 1'b1;
-			if (div == 0) begin
-				if (sl_up && !sl_dn && slider != 8'hFF) slider <= slider + 8'd1;
-				if (sl_dn && !sl_up && slider != 8'h00) slider <= slider - 8'd1;
-			end
+		end
+		if (reset) slider <= 8'h00;
+		else if (slider_wr) slider <= slider_data;
+		else if (en && div == 0) begin
+			if (sl_up && !sl_dn && slider != 8'hFF) slider <= slider + 8'd1;
+			if (sl_dn && !sl_up && slider != 8'h00) slider <= slider - 8'd1;
 		end
 	end
 endmodule

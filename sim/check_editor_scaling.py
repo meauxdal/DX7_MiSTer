@@ -148,7 +148,7 @@ def check_values():
     t.at(op, 1, 2, 21)                      # back to the operator's EG rate 1
     text = t.ed.text().splitlines()
     assert "Pitch EG" in text[3] and t.cells(1, 1, 0, 3) != "Lft"
-    assert text[24].endswith("F2 LFO F3 Scale"), text[24]
+    assert "E21 EG Rate" in text[24], text[24]
     before = t.param(op, 0)
     t.key("DEC" if before else "INC", .3)
     assert abs(t.param(op, 0) - before) == 1

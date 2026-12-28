@@ -383,10 +383,10 @@ module tb_system;
 		#1us;
 	endtask
 
-	task automatic capture_play();
+	task automatic capture_play(input string path);
 		int fd, pixels;
 		@(posedge dut.vs);
-		fd = $fopen("sim/out/midi/play.ppm", "wb");
+		fd = $fopen(path, "wb");
 		$fwrite(fd, "P6\n640 480\n255\n");
 		pixels = 0;
 		while (pixels < 640 * 480) begin
@@ -433,7 +433,15 @@ module tb_system;
 		#200ms;
 		if (dut.program_no != 1 || dut.board.ram['h1091] != "B")
 			$fatal(1, "Right did not select BRASS 1, program %d", dut.program_no);
-		capture_play();
+		capture_play("sim/out/midi/play.ppm");
+		play_key(10'h276);
+		play_key(10'h276); // repeat
+		if (!dut.play_card) $fatal(1, "Esc did not open Play controls");
+		play_key(10'h076);
+		capture_play("sim/out/midi/play-help.ppm");
+		play_key(10'h276);
+		play_key(10'h076);
+		if (dut.play_card || dut.program_no != 1) $fatal(1, "Esc return changed voice");
 		play_key(10'h36B); // left
 		play_key(10'h16B);
 		#120ms;
@@ -749,7 +757,7 @@ module tb_system;
 				$fatal(1, "Expected BRASS 2 with no automatic vibrato");
 			send_note(8'hB0, 1, 127);
 			#20ms;
-			capture_play();
+			capture_play("sim/out/midi/play.ppm");
 			begin
 				int lo, hi;
 				lo = 2048; hi = -2048;

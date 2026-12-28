@@ -15,7 +15,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex] [--picture out.ppm]
-Keys: F1 F2 F3 F4 F5 ESC SPACE A Z DOT T Y F6 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+Keys: F1 F2 F3 F4 F5 ESC SPACE A Z DOT T Y F6 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC HOME END PGUP PGDN MINUS EQ,
 ENTER KPENTER 1-6 (operator on/off), PADA PADX (joypad A and X),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
@@ -30,7 +30,7 @@ from hd6303 import HD6303  # noqa: E402
 
 EDRATIO = 2
 FRAME = E_HZ / 60
-# DEC / INC are the Home / Delete keys (-1 / +1)
+# DEC / INC alias the - / = keys.
 KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F4": (0x0C, 0),
         "F5": (0x03, 0), "ESC": (0x76, 0), "SPACE": (0x29, 0),
         "A": (0x1C, 0), "Z": (0x1A, 0), "DOT": (0x49, 0),
@@ -38,8 +38,8 @@ KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F4": (0x0C, 0),
         "F7": (0x83, 0), "F8": (0x0A, 0),
         "F9": (0x01, 0), "TAB": (0x0D, 0),
         "UP": (0x75, 1), "DOWN": (0x72, 1),
-        "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "DEC": (0x6C, 1),
-        "INC": (0x71, 1), "PGUP": (0x7D, 1), "PGDN": (0x7A, 1),
+        "LEFT": (0x6B, 1), "RIGHT": (0x74, 1), "HOME": (0x6C, 1),
+        "END": (0x69, 1), "DEC": (0x4E, 0), "INC": (0x55, 0), "PGUP": (0x7D, 1), "PGDN": (0x7A, 1),
         "MINUS": (0x4E, 0), "EQ": (0x55, 0),
         "ENTER": (0x5A, 0), "KPENTER": (0x5A, 1),
         "1": (0x16, 0), "2": (0x1E, 0), "3": (0x26, 0), "4": (0x25, 0),
@@ -90,6 +90,8 @@ class Editor:
             return self.b.leds[1]
         if a == 0x5002:
             return self.b.leds[0]
+        if a == 0x5007:
+            return self.b.sub.adc_in[0]
         if a == 0x5003:
             return self.kev[0] if self.kev else 0
         if a == 0x5004:
@@ -105,6 +107,8 @@ class Editor:
             self.bmp[a - 0x8000] = v & 0x3F
         elif a == 0x5004:
             self.kev = None
+        elif a == 0x5007:
+            self.b.sub.adc_in[0] = v
         elif a == 0x5006:
             n = v & 0x3F
             if n < 48:

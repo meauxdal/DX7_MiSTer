@@ -19,9 +19,9 @@
 ; graphs (T and Y change the graphs' time scale), and F6-F9
 ; toggle controller settings in Function. Directory F2 and F4 confirm
 ; Store and Recall. Edit F5 holds CHAR for voice name entry.
-; the cursor keys move the Edit page cursor, 1-6 switch operators, and
-; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
-; by ten. The editor never writes the firmware's memory: it presses the
+; Esc flips the reference card. Arrows move, 1-6 toggle operators,
+; - / = step by one, PgDn/PgUp by ten, Home/End move the data slider
+; to maximum/minimum. The editor never writes the firmware's memory: it presses the
 ; DX7's own buttons (EDIT, OP SELECT, the parameter's edit button, NO/YES)
 ; one at a time, rereading the firmware's state before each press, until
 ; the firmware has the parameter under the cursor selected and the steps
@@ -45,6 +45,8 @@ KEYC	equ	$5003			; last PS/2 key code
 PAD_A	equ	$91			; joypad codes (dx7_pad.sv)
 PAD_X	equ	$92
 KEYF	equ	$5004			; b0 E0 code, b1 pressed, b7 new
+CARDIO	equ	$5005			; W: inhibit panel keys while reading
+SLIDER	equ	$5007			; R/W: shared data entry slider
 SWIO	equ	$5006			; W: b7 press / release, b5-0 switch
 BMP	equ	$8000			; W: graphics, cell * 8 + pixel row
 
@@ -112,6 +114,7 @@ A_CURN	equ	(WHITE<<4)|MRED		; number of the current voice
 A_CURV	equ	(WHITE<<4)|LBLUE	; name of the current voice
 A_EMPTY	equ	(LBLUE<<4)|DBLUE	; no voice (cartridge, later)
 A_HELP	equ	(DGREEN<<4)|GREY	; key help
+A_KEY	equ	(DBLUE<<4)|GREY
 A_NAV	equ	(BLACK<<4)|GREY
 A_LBL	equ	(CYAN<<4)|DBLUE		; Edit page labels
 A_VAL	equ	(WHITE<<4)|DBLUE	; Edit page values
@@ -180,7 +183,7 @@ pend	rmb	1			; value steps still to press (signed)
 tries	rmb	1			; presses since the last key
 injt	rmb	1			; frames left of the current tap
 injsw	rmb	1			; switch being tapped
-insdn	rmb	1			; Ins held
+card	rmb	1			; reference card open
 dircur	rmb	1			; Directory cursor 0-31, $FF: current voice
 dirprev	rmb	1			; current voice last frame
 dirvoice rmb	1			; voice being loaded
@@ -192,7 +195,7 @@ prevcrt	rmb	1			; CRTINT last frame
 opkeys	rmb	1			; operator buttons to press, bit 0 = OP1
 graph	rmb	1			; operators: 0 numbers, 1 graphs
 tscale	rmb	1			; graph width: 0.5 s << tscale
-shown2	rmb	1			; funcview << 4 | tscale << 1 | graph
+shown2	rmb	1			; card << 7 | funcview << 4 | tscale << 1 | graph
 gx	rmb	1			; pixel, relative to the buffer
 gy	rmb	1
 ghgt	rmb	1			; line length
@@ -222,6 +225,8 @@ qread	rmb	1
 qwrite	rmb	1
 closing	rmb	1
 notice	rmb	1
+endpoint rmb	1			; 1 maximum, 2 minimum, 0 no request
+finishval rmb	1			; slider position after retrigger
 nameq	equ	$0C00			; 16 queued panel keys
 egq	rmb	4			; rates of the stages, 0-63
 
@@ -250,8 +255,9 @@ reset:
 	clr	funcview
 	clr	want
 	clr	pend
+	clr	endpoint
 	clr	injt
-	clr	insdn
+	clr	card
 	clr	dirload
 	clr	opkeys
 	clr	dirview
@@ -305,6 +311,10 @@ fr_op:	ldab	funcview
 	orab	tscale
 	aslb
 	orab	graph
+	tst	card
+	beq	fr_cmp
+	orab	#$80
+fr_cmp:
 	cmpa	shown
 	bne	fr_new
 	cmpb	shown2
@@ -317,6 +327,8 @@ fr_same:
 	jsr	kbdmode
 	tst	fwok
 	beq	frame
+	tst	card
+	bne	fr_inj
 	jsr	midi_ch
 	jsr	findfw
 	tst	page
@@ -343,6 +355,10 @@ layout:
 	ldx	#SCR
 	ldd	#A_TOP			; char 0 (blank), attribute
 	jsr	fill
+	tst	card
+	beq	lay_front
+	jmp	reference
+lay_front:
 	ldx	#pos(23,0)		; page background
 	tst	page
 	bne	lay_bg
@@ -567,18 +583,22 @@ keypoll:
 kp_ev:	ldab	KEYC
 	staa	KEYF			; taken
 	bita	#2
-	bne	kp_dn
-	; released: only Ins matters
-	bita	#1
 	beq	kp_end
-	cmpb	#$70
-	bne	kp_end
-	clr	insdn
-kp_end:	rts
-kp_dn:	tst	action
+	tst	action
 	beq	kp_normal
 	jmp	modal_key
+kp_end:	rts
 kp_normal:
+	cmpb	#$76			; Esc leaves confirmations to modal_key
+	bne	kp_front
+	ldaa	card
+	eora	#1
+	staa	card
+	staa	CARDIO
+	rts
+kp_front:
+	tst	card
+	bne	kp_end
 	bita	#1
 	beq	kp_plain
 	jmp	kp_ext
@@ -737,6 +757,7 @@ kp_int:	stab	dirsw
 kp_ret:	rts
 opcodes:
 	fcb	$16,$1E,$26,$25,$2E,$36	; PS/2 codes of 1-6
+kp_val:	jmp	addval
 kp_ext:	cmpb	#$5A			; keypad Enter
 	beq	kp_enter
 	clra				; cursor keys: 0-3 up down left right
@@ -751,31 +772,44 @@ kp_ext:	cmpb	#$5A			; keypad Enter
 	inca
 	cmpb	#$74
 	beq	kp_mv
-	cmpb	#$70			; Ins
-	bne	kp_hm
-	staa	insdn			; (A = 3, nonzero)
+	tst	page
+	bne	kp_steps
+	tst	dirload
+	bne	kp_ret
+	clra
+	cmpb	#$6C			; Home: first voice
+	beq	kp_slot
+	ldaa	#31
+	cmpb	#$69			; End: last voice
+	beq	kp_slot
+	ldaa	#2			; PgDn/PgUp switch columns
+	cmpb	#$7A
+	beq	kp_mv
+	cmpb	#$7D
+	beq	kp_mv
 	rts
-kp_hm:	ldaa	#-1
-	cmpb	#$6C			; Home
-	beq	kp_10
-	ldaa	#1
-	cmpb	#$71			; Del
-	beq	kp_10
+kp_slot: staa	dircur
+	rts
+kp_steps:
 	ldaa	#-10
-	cmpb	#$7A			; PgDn
+	cmpb	#$7A
 	beq	kp_val
 	ldaa	#10
-	cmpb	#$7D			; PgUp
+	cmpb	#$7D
 	beq	kp_val
+	ldaa	#1
+	cmpb	#$6C
+	beq	kp_limit
+	inca
+	cmpb	#$69
+	bne	kp_ret
+kp_limit:
+	staa	endpoint
+	clr	pend
+	clr	tries
+	staa	want
 	rts
-kp_10:	tst	insdn			; Ins held: ten steps
-	beq	kp_val
-	ldab	#10
-	tsta
-	bpl	kp_m10
-	ldab	#-10
-kp_m10:	tba
-kp_val:	jmp	addval
+kp_padval: jmp	addval
 kp_mv:	jmp	move
 kp_graph:
 	ldaa	page
@@ -810,7 +844,7 @@ kp_pad:	cmpb	#PAD_X
 	beq	kp_padx
 	ldaa	#1
 	tst	page
-	bne	kp_val
+	bne	kp_padval
 	jmp	kp_enter
 pd_end:	rts
 kp_padx:
@@ -872,6 +906,7 @@ mv_nb:	jsr	fldptr
 	ldaa	8,x
 	staa	target
 mv_set:	clr	pend
+	clr	endpoint
 	clr	tries
 	ldaa	#1
 	staa	want
@@ -986,6 +1021,7 @@ sp_save:
 	clr	funcview
 	clr	want
 	clr	pend
+	clr	endpoint
 	clr	tries
 	clr	opkeys
 	ldab	#$FF
@@ -1165,6 +1201,13 @@ inject:
 	cmpa	#3
 	bne	ij_end
 	ldaa	injsw			; release
+	cmpa	#$FE
+	bne	ij_release
+	ldaa	finishval
+	staa	SLIDER
+	rts
+ij_release:
+	tsta
 	bmi	ij_end			; modifier held across taps
 	staa	SWIO
 ij_end:	rts
@@ -1210,8 +1253,9 @@ ij_want:
 	beq	ij_end
 	ldab	target
 	cmpb	#$FF
-	beq	ij_done
-	ldaa	page
+	bne	ij_page
+	jmp	ij_done
+ij_page:	ldaa	page
 	cmpa	#PAGE_FUNC
 	beq	ij_func
 	ldaa	INMODE
@@ -1260,7 +1304,9 @@ ij_button:
 ij_fnkey:
 	ldaa	#SW_FUNC
 	bra	press
-ij_val:	clr	tries			; pend itself limits these presses
+ij_val:	tst	endpoint
+	bne	limit_value
+	clr	tries			; pend itself limits these presses
 	ldaa	pend
 	beq	ij_done
 	bmi	ij_no
@@ -1289,6 +1335,32 @@ tap_time:
 	inc	tries
 	rts
 
+; Only move the slider after the firmware reaches the requested field.
+; An unchanged ADC sample produces no event. If already near the end,
+; move slightly inward for three frames before landing on the endpoint.
+limit_value:
+	ldaa	endpoint
+	clr	endpoint
+	deca
+	nega
+	coma				; FF or 00
+	staa	finishval
+	eora	SLIDER
+	cmpa	#12
+	ldaa	finishval
+	bcc	lv_direct
+	eora	#12
+	ldab	#6
+	bra	lv_write
+lv_direct:
+	ldab	#3
+lv_write:
+	stab	injt
+	ldab	#$FE
+	stab	injsw
+	staa	SLIDER
+	rts
+
 ; Directory confirmations capture the slot before MEMORY can move the cursor.
 confirm:
 	tst	dirload
@@ -1307,6 +1379,7 @@ name_start:
 	staa	stepno
 	clr	want
 	clr	pend
+	clr	endpoint
 	clr	opkeys
 	rts
 
@@ -2964,7 +3037,7 @@ pixtab:
 help:
 	ldx	#pos(24,1)
 	stx	dst
-	ldaa	#A_HELP
+	ldaa	#A_NAV
 	staa	attr
 	ldaa	INMODE
 	cmpa	#1
@@ -3319,58 +3392,550 @@ t_common:
 
 ; Draw only bindings that belong to the active keyboard layout.
 hints:
+	ldx	#t_escape
+	jsr	texts
 	ldaa	STAT
 	bita	#4
-	bne	h_editor
-	ldx	#t_keyp
-	jsr	texts
-	tst	fwok
-	beq	h_done
-	ldaa	page
-	ldx	#t_dirp
-	tsta
-	beq	h_draw
-	ldx	#t_edpanel
-	cmpa	#PAGE_FUNC
-	bne	h_draw
-	ldx	#t_fnpanel
-h_draw:	jmp	texts
-h_done:	rts
-h_editor:
-	ldx	#t_keys
-	jsr	texts
+	beq	h_panel
 	tst	fwok
 	beq	h_done
 	ldaa	page
 	ldx	#t_dire
 	tsta
 	beq	h_draw
+	ldx	#t_edkeys
 	cmpa	#PAGE_FUNC
-	bne	h_edit
+	bne	h_draw
 	ldx	#t_fnkeys
+h_draw:	jmp	texts
+h_panel:
+	ldx	#t_keyp
 	jsr	texts
-	tst	funcview
-	beq	h_done
-	ldx	#t_fnback
+	tst	page
+	bne	h_done
+	ldx	#t_paneldir
 	bra	h_draw
-h_edit:	ldx	#t_edkeys
+h_done:	rts
+
+reference:
+	ldx	#pos(26,0)
+	stx	lim
+	ldx	#pos(2,0)
+	ldd	#A_NAV
+	jsr	fill
+	ldx	#t_common
 	jsr	texts
-	tst	graph
-	beq	h_pitch
-	ldx	#t_numbers
+	ldx	#t_return
 	jsr	texts
-h_pitch:
-	ldx	#t_pegkey
-	tst	pitchview
-	beq	h_block
-	ldx	#t_lfokey
-h_block:
-	jsr	texts
-	ldx	#t_scalekey
-	tst	opview
+	ldaa	STAT
+	ldx	#t_panelcard
+	bita	#4
 	beq	h_draw
-	ldx	#t_egkey
+	ldx	#t_switch
+	jsr	texts
+	ldaa	page
+	ldx	#t_dircard
+	tsta
+	beq	h_draw
+	ldx	#t_values
+	jsr	texts
+	ldaa	page
+	ldx	#t_editcard
+	cmpa	#PAGE_FUNC
+	bne	h_draw
+	ldx	#t_funccard
 	bra	h_draw
+
+t_escape:
+	fdb	pos(25,30)
+	fcb	A_NAV
+	fcc	"Esc Help"
+	fcb	0
+	fdb	0
+
+t_keyp:
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"F10 Editor     F11 Play"
+	fcb	0
+	fdb	0
+
+t_paneldir:
+	fdb	pos(20,1)
+	fcb	A_HELP
+	fcc	"F6 Internal     F7 Cartridge"
+	fcb	0
+	fdb	pos(21,1)
+	fcb	A_NAV
+	fcc	"Then press a voice button (1-32)."
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"F5 Edit         F8 Function"
+	fcb	0
+	fdb	0
+
+t_dire:
+	fdb	pos(20,1)
+	fcb	A_HELP
+	fcc	"Arrows choose       Enter load"
+	fcb	0
+	fdb	pos(21,1)
+	fcb	A_NAV
+	fcc	"Loading replaces unsaved edits."
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"F2 Store    F3 Bank    F4 Recall"
+	fcb	0
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"F1 Edit        Tab Function"
+	fcb	0
+	fdb	0
+
+t_edkeys:
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Arrows select    - / = adjust"
+	fcb	0
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"F1 Directory   Tab Function"
+	fcb	0
+	fdb	0
+
+t_fnkeys:
+	fdb	pos(19,2)
+	fcb	A_LBL
+	fcc	"F6 Mod Wheel       F7 Foot"
+	fcb	0
+	fdb	pos(20,2)
+	fcb	A_LBL
+	fcc	"F8 Aftertouch      F9 Breath"
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Up/Down select    - / = adjust"
+	fcb	0
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"Tab Back"
+	fcb	0
+	fdb	0
+
+t_return:
+	fdb	pos(24,2)
+	fcb	A_KEY
+	fcc	"Esc"
+	fcb	0
+	fdb	pos(24,15)
+	fcb	A_NAV
+	fcc	"Return to screen"
+	fcb	0
+	fdb	0
+
+t_switch:
+	fdb	pos(21,2)
+	fcb	A_KEY
+	fcc	"F10"
+	fcb	0
+	fdb	pos(21,15)
+	fcb	A_NAV
+	fcc	"Panel keyboard"
+	fcb	0
+	fdb	pos(22,2)
+	fcb	A_KEY
+	fcc	"F11"
+	fcb	0
+	fdb	pos(22,15)
+	fcb	A_NAV
+	fcc	"Play interface"
+	fcb	0
+	fdb	0
+
+t_values:
+	fdb	pos(4,2)
+	fcb	A_KEY
+	fcc	"ADJUST A VALUE"
+	fcb	0
+	fdb	pos(5,2)
+	fcb	A_KEY
+	fcc	"- / ="
+	fcb	0
+	fdb	pos(5,15)
+	fcb	A_NAV
+	fcc	"Decrease / increase by 1"
+	fcb	0
+	fdb	pos(6,2)
+	fcb	A_KEY
+	fcc	"PgDn / PgUp"
+	fcb	0
+	fdb	pos(6,15)
+	fcb	A_NAV
+	fcc	"Down / up by 10"
+	fcb	0
+	fdb	pos(7,2)
+	fcb	A_KEY
+	fcc	"Home / End"
+	fcb	0
+	fdb	pos(7,15)
+	fcb	A_NAV
+	fcc	"Maximum / minimum"
+	fcb	0
+	fdb	0
+
+t_dircard:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"  Directory   /   Controls              "
+	fcb	0
+	fdb	pos(4,2)
+	fcb	A_KEY
+	fcc	"CHOOSE A VOICE"
+	fcb	0
+	fdb	pos(5,2)
+	fcb	A_KEY
+	fcc	"Arrows"
+	fcb	0
+	fdb	pos(5,15)
+	fcb	A_NAV
+	fcc	"Move the yellow cursor"
+	fcb	0
+	fdb	pos(6,2)
+	fcb	A_KEY
+	fcc	"PgUp / PgDn"
+	fcb	0
+	fdb	pos(6,15)
+	fcb	A_NAV
+	fcc	"Switch columns"
+	fcb	0
+	fdb	pos(7,2)
+	fcb	A_KEY
+	fcc	"Home / End"
+	fcb	0
+	fdb	pos(7,15)
+	fcb	A_NAV
+	fcc	"First / last voice"
+	fcb	0
+	fdb	pos(8,2)
+	fcb	A_KEY
+	fcc	"F3"
+	fcb	0
+	fdb	pos(8,15)
+	fcb	A_NAV
+	fcc	"Internal / cartridge"
+	fcb	0
+	fdb	pos(9,2)
+	fcb	A_KEY
+	fcc	"Enter"
+	fcb	0
+	fdb	pos(9,15)
+	fcb	A_NAV
+	fcc	"Load selected voice"
+	fcb	0
+	fdb	pos(10,2)
+	fcb	A_NAV
+	fcc	"Loading replaces unsaved edits."
+	fcb	0
+	fdb	pos(12,2)
+	fcb	A_KEY
+	fcc	"KEEP OR RESTORE EDITS"
+	fcb	0
+	fdb	pos(13,2)
+	fcb	A_KEY
+	fcc	"F2"
+	fcb	0
+	fdb	pos(13,15)
+	fcb	A_NAV
+	fcc	"Store in selected slot"
+	fcb	0
+	fdb	pos(14,2)
+	fcb	A_KEY
+	fcc	"F4"
+	fcb	0
+	fdb	pos(14,15)
+	fcb	A_NAV
+	fcc	"Recall last edits"
+	fcb	0
+	fdb	pos(15,2)
+	fcb	A_NAV
+	fcc	"Enter confirms. Esc cancels."
+	fcb	0
+	fdb	pos(17,2)
+	fcb	A_KEY
+	fcc	"SWITCH VIEWS"
+	fcb	0
+	fdb	pos(18,2)
+	fcb	A_KEY
+	fcc	"F1"
+	fcb	0
+	fdb	pos(18,15)
+	fcb	A_NAV
+	fcc	"Edit current voice"
+	fcb	0
+	fdb	pos(19,2)
+	fcb	A_KEY
+	fcc	"Tab"
+	fcb	0
+	fdb	pos(19,15)
+	fcb	A_NAV
+	fcc	"Function settings"
+	fcb	0
+	fdb	0
+
+t_editcard:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"  Voice Edit   /   Controls             "
+	fcb	0
+	fdb	pos(8,2)
+	fcb	A_KEY
+	fcc	"Arrows"
+	fcb	0
+	fdb	pos(8,15)
+	fcb	A_NAV
+	fcc	"Select a parameter"
+	fcb	0
+	fdb	pos(10,2)
+	fcb	A_KEY
+	fcc	"VOICE"
+	fcb	0
+	fdb	pos(11,2)
+	fcb	A_KEY
+	fcc	"1-6"
+	fcb	0
+	fdb	pos(11,15)
+	fcb	A_NAV
+	fcc	"Toggle operators 1-6"
+	fcb	0
+	fdb	pos(12,2)
+	fcb	A_KEY
+	fcc	"F5"
+	fcb	0
+	fdb	pos(12,15)
+	fcb	A_NAV
+	fcc	"Name voice. Enter ends."
+	fcb	0
+	fdb	pos(14,2)
+	fcb	A_KEY
+	fcc	"DISPLAY"
+	fcb	0
+	fdb	pos(15,2)
+	fcb	A_KEY
+	fcc	"F2"
+	fcb	0
+	fdb	pos(15,15)
+	fcb	A_NAV
+	fcc	"LFO / pitch envelope"
+	fcb	0
+	fdb	pos(16,2)
+	fcb	A_KEY
+	fcc	"F3"
+	fcb	0
+	fdb	pos(16,15)
+	fcb	A_NAV
+	fcc	"Envelope / key scaling"
+	fcb	0
+	fdb	pos(17,2)
+	fcb	A_KEY
+	fcc	"F4"
+	fcb	0
+	fdb	pos(17,15)
+	fcb	A_NAV
+	fcc	"Numbers / graphs"
+	fcb	0
+	fdb	pos(18,2)
+	fcb	A_KEY
+	fcc	"T / Y"
+	fcb	0
+	fdb	pos(18,15)
+	fcb	A_NAV
+	fcc	"Halve / double time span"
+	fcb	0
+	fdb	pos(20,2)
+	fcb	A_KEY
+	fcc	"F1 / Tab"
+	fcb	0
+	fdb	pos(20,15)
+	fcb	A_NAV
+	fcc	"Directory / Function"
+	fcb	0
+	fdb	0
+
+t_funccard:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"  Function   /   Controls               "
+	fcb	0
+	fdb	pos(8,2)
+	fcb	A_KEY
+	fcc	"Up / Down"
+	fcb	0
+	fdb	pos(8,15)
+	fcb	A_NAV
+	fcc	"Select a setting"
+	fcb	0
+	fdb	pos(10,2)
+	fcb	A_KEY
+	fcc	"CONTROLLERS"
+	fcb	0
+	fdb	pos(11,2)
+	fcb	A_KEY
+	fcc	"F6"
+	fcb	0
+	fdb	pos(11,15)
+	fcb	A_NAV
+	fcc	"Mod wheel"
+	fcb	0
+	fdb	pos(12,2)
+	fcb	A_KEY
+	fcc	"F7"
+	fcb	0
+	fdb	pos(12,15)
+	fcb	A_NAV
+	fcc	"Foot controller"
+	fcb	0
+	fdb	pos(13,2)
+	fcb	A_KEY
+	fcc	"F8"
+	fcb	0
+	fdb	pos(13,15)
+	fcb	A_NAV
+	fcc	"Channel aftertouch"
+	fcb	0
+	fdb	pos(14,2)
+	fcb	A_KEY
+	fcc	"F9"
+	fcb	0
+	fdb	pos(14,15)
+	fcb	A_NAV
+	fcc	"Breath controller"
+	fcb	0
+	fdb	pos(16,2)
+	fcb	A_NAV
+	fcc	"Repeat the key for general settings."
+	fcb	0
+	fdb	pos(17,2)
+	fcb	A_NAV
+	fcc	"Range sets the amount. Pitch, level"
+	fcb	0
+	fdb	pos(18,2)
+	fcb	A_NAV
+	fcc	"and EG bias switch on or off."
+	fcb	0
+	fdb	pos(20,2)
+	fcb	A_KEY
+	fcc	"Tab"
+	fcb	0
+	fdb	pos(20,15)
+	fcb	A_NAV
+	fcc	"Previous page"
+	fcb	0
+	fdb	0
+
+t_panelcard:
+	fdb	pos(2,0)
+	fcb	A_HEAD
+	fcc	"  DX7 Panel   /   Controls              "
+	fcb	0
+	fdb	pos(4,2)
+	fcb	A_KEY
+	fcc	"VOICE AND PARAMETER BUTTONS"
+	fcb	0
+	fdb	pos(5,2)
+	fcb	A_NAV
+	fcc	" 1  2  3  4  5  6  7  8       1 -  8"
+	fcb	0
+	fdb	pos(6,2)
+	fcb	A_NAV
+	fcc	" Q  W  E  R  T  Y  U  I       9 - 16"
+	fcb	0
+	fdb	pos(7,2)
+	fcb	A_NAV
+	fcc	" A  S  D  F  G  H  J  K      17 - 24"
+	fcb	0
+	fdb	pos(8,2)
+	fcb	A_NAV
+	fcc	" Z  X  C  V  B  N  M  ,      25 - 32"
+	fcb	0
+	fdb	pos(10,2)
+	fcb	A_KEY
+	fcc	"PANEL SWITCHES"
+	fcb	0
+	fdb	pos(11,2)
+	fcb	A_KEY
+	fcc	"F1 + button"
+	fcb	0
+	fdb	pos(11,15)
+	fcb	A_NAV
+	fcc	"Store voice"
+	fcb	0
+	fdb	pos(12,2)
+	fcb	A_KEY
+	fcc	"F2 / F3"
+	fcb	0
+	fdb	pos(12,15)
+	fcb	A_NAV
+	fcc	"Protect internal / cart"
+	fcb	0
+	fdb	pos(13,2)
+	fcb	A_KEY
+	fcc	"F4 / F5"
+	fcb	0
+	fdb	pos(13,15)
+	fcb	A_NAV
+	fcc	"Select operator / Edit"
+	fcb	0
+	fdb	pos(14,2)
+	fcb	A_KEY
+	fcc	"F6 / F7"
+	fcb	0
+	fdb	pos(14,15)
+	fcb	A_NAV
+	fcc	"Internal / cartridge"
+	fcb	0
+	fdb	pos(15,2)
+	fcb	A_KEY
+	fcc	"F8"
+	fcb	0
+	fdb	pos(15,15)
+	fcb	A_NAV
+	fcc	"Function"
+	fcb	0
+	fdb	pos(17,2)
+	fcb	A_KEY
+	fcc	"- / ="
+	fcb	0
+	fdb	pos(17,15)
+	fcb	A_NAV
+	fcc	"No / Yes"
+	fcb	0
+	fdb	pos(18,2)
+	fcb	A_KEY
+	fcc	"[ / ]"
+	fcb	0
+	fdb	pos(18,15)
+	fcb	A_NAV
+	fcc	"Hold to move slider"
+	fcb	0
+	fdb	pos(21,2)
+	fcb	A_KEY
+	fcc	"F10"
+	fcb	0
+	fdb	pos(21,15)
+	fcb	A_NAV
+	fcc	"Editor keyboard"
+	fcb	0
+	fdb	pos(22,2)
+	fcb	A_KEY
+	fcc	"F11"
+	fcb	0
+	fdb	pos(22,15)
+	fcb	A_NAV
+	fcc	"Play interface"
+	fcb	0
+	fdb	0
 
 t_dir:
 	fdb	pos(2,0)
@@ -3380,164 +3945,6 @@ t_dir:
 	fdb	pos(2,20)
 	fcb	A_BAR
 	fcc	"         Midi Ch=   "
-	fcb	0
-	fdb	0
-
-t_keys:
-	fdb	pos(25,21)
-	fcb	A_NAV
-	fcc	"F10 Panel  F11 Play"
-	fcb	0
-	fdb	0
-
-t_keyp:
-	fdb	pos(25,1)
-	fcb	A_NAV
-	fcc	"Panel keys active  F10 Editor F11 Play"
-	fcb	0
-	fdb	0
-
-t_dire:
-	fdb	pos(20,1)
-	fcb	A_HELP
-	fcc	"Arrows choose    Enter load voice"
-	fcb	0
-	fdb	pos(21,1)
-	fcb	A_NAV
-	fcc	"Loading replaces unsaved edits."
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"F2 Store to yellow slot   F4 Recall"
-	fcb	0
-	fdb	pos(24,1)
-	fcb	A_HELP
-	fcc	"F3 Internal / Cartridge"
-	fcb	0
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"F1 Edit   Tab Func"
-	fcb	0
-	fdb	0
-
-t_edkeys:
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"Arrows -/= val 1-6 OP F4 Graph F5 Name"
-	fcb	0
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"F1 Dir    Tab Func"
-	fcb	0
-	fdb	0
-
-t_numbers:
-	fdb	pos(23,26)
-	fcb	A_HELP
-	fcc	"Nums "
-	fcb	0
-	fdb	0
-
-t_pegkey:
-	fdb	pos(24,24)
-	fcb	A_HELP
-	fcc	"F2 PEG"
-	fcb	0
-	fdb	0
-
-t_lfokey:
-	fdb	pos(24,24)
-	fcb	A_HELP
-	fcc	"F2 LFO"
-	fcb	0
-	fdb	0
-
-t_scalekey:
-	fdb	pos(24,31)
-	fcb	A_HELP
-	fcc	"F3 Scale"
-	fcb	0
-	fdb	0
-
-t_egkey:
-	fdb	pos(24,31)
-	fcb	A_HELP
-	fcc	"F3 EG"
-	fcb	0
-	fdb	0
-
-t_edpanel:
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"F4 OP Select   F5 Edit   F8 Function"
-	fcb	0
-	fdb	pos(24,24)
-	fcb	A_HELP
-	fcc	"-/= No/Yes"
-	fcb	0
-	fdb	0
-
-t_fnkeys:
-	fdb	pos(19,1)
-	fcb	A_LBL
-	fcc	"F6 Wheel  F7 Foot  F8 Touch  F9 Breath"
-	fcb	0
-	fdb	pos(21,1)
-	fcb	A_LBL
-	fcc	"Home/Del step 1   Ins+Home/Del step 10"
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"Up/Down select   -/= change value"
-	fcb	0
-	fdb	pos(24,1)
-	fcb	A_HELP
-	fcc	"PgDn/PgUp decrease/increase by 10"
-	fcb	0
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"Tab Back"
-	fcb	0
-	fdb	0
-
-t_fnback:
-	fdb	pos(20,1)
-	fcb	A_LBL
-	fcc	"Repeat controller key to go back"
-	fcb	0
-	fdb	0
-
-t_fnpanel:
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"1-8 Q-I A-K Z-,   buttons 1-32"
-	fcb	0
-	fdb	pos(24,1)
-	fcb	A_HELP
-	fcc	"-/= No/Yes   [ ] Data Entry   F5 Edit"
-	fcb	0
-	fdb	0
-
-t_dirp:
-	fdb	pos(20,1)
-	fcb	A_HELP
-	fcc	"1-8 Q-I A-K Z-,   buttons 1-32"
-	fcb	0
-	fdb	pos(21,1)
-	fcb	A_HELP
-	fcc	"- =  NO / YES     [ ]  DATA ENTRY"
-	fcb	0
-	fdb	pos(22,1)
-	fcb	A_HELP
-	fcc	"F1 STORE    F2/F3 PROTECT INT/CRT"
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"F4 OP SELECT  F5 EDIT  F8 FUNCTION"
-	fcb	0
-	fdb	pos(24,1)
-	fcb	A_HELP
-	fcc	"F6/F7 MEMORY INT/CRT"
 	fcb	0
 	fdb	0
 

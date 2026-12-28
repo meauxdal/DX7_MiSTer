@@ -5,7 +5,7 @@
 """Check the Directory's voice selection, the operator keys and long value
 changes against Yamaha v1.8.
 
-Usage: python sim/check_editor_directory.py [directory|reload|help|cartridge|
+Usage: python sim/check_editor_directory.py [directory|reload|limits|help|cartridge|
                                              slot|operators|steps|name|store|protected|cartstore|recall ...]
 The sections are independent, so they can run side by side; default all.
 """
@@ -211,12 +211,56 @@ def check_recall():
     print("PASS: Recall restores edits after loading another voice")
 
 
+def check_limits():
+    t = Bench()
+    t.key("END")
+    t.cursor(31)
+    t.key("PGUP")
+    t.cursor(15)
+    t.key("PGDN")
+    t.cursor(31)
+    t.key("HOME")
+    t.key("DOWN")
+    t.cursor(1)
+    assert t.loaded(0)
+    t.panel(36)
+    t.panel(20)
+
+    def value(key, suffix, seconds=.24):
+        t.key(key, seconds)
+        assert t.b.lcd.lines()[1].rstrip().endswith(suffix), (key, suffix, t.b.lcd.lines())
+
+    value("END", "= 0")
+    value("PGUP", "=10", 1.25)
+    value("PGDN", "= 0", 1.25)
+    value("EQ", "= 1")
+    value("END", "= 0")
+    value("HOME", "=99")
+    value("MINUS", "=98")
+    value("HOME", "=99")
+    t.panel(19)
+    value("HOME", "=+7")
+    value("END", "=-7")
+    t.key("TAB", .6)
+    t.key("DOWN", .4)
+    value("HOME", "=12")
+    value("END", "= 0")
+    print("PASS: Directory jumps and data entry endpoints, signed detune and pitch bend")
+
+
 def check_help():
     t = Bench()
     t.wait("Editor help", lambda: "Enter load" in t.ed.text().splitlines()[20])
     rows = t.ed.text().splitlines()
     assert "unsaved edits" in rows[21] and "F2 Store" in rows[23]
-    assert "F1 Edit" in rows[25] and "F11 Play" in rows[25]
+    assert "F1 Edit" in rows[25] and "Esc Help" in rows[25]
+    t.key("DOWN")
+    t.key("ESC", .25)
+    assert "Directory   /   Controls" in t.ed.text()
+    t.key("ENTER")
+    t.key("ESC", .25)
+    t.cursor(1)
+    assert t.loaded(0)
     t.key("F4")
     assert "Recall edits? Enter yes / Esc cancel" in t.ed.text()
     t.key("ESC")
@@ -228,8 +272,11 @@ def check_help():
     t.wait("reject after cancel", lambda: "Bank rejected" in t.ed.text())
     t.ed.bank_error = False
     t.ed.keys_on = False
-    t.wait("Panel help", lambda: "F1 STORE" in t.ed.text()
-           and "F11 Play" in t.ed.text() and "Panel keys active" in t.ed.text().splitlines()[25])
+    t.wait("Panel footer", lambda: "F10 Editor" in t.ed.text())
+    t.key("ESC", .25)
+    assert "DX7 Panel   /   Controls" in t.ed.text()
+    t.key("ESC", .25)
+    assert "F11 Play" in t.ed.text()
     print("PASS: help follows the keyboard mode")
 
 
@@ -304,12 +351,12 @@ def check_operators():
     t.wait("all on", lambda: t.ram(0x209B) == 0x3F)
     assert bytes(t.b.ram[0x1000:0x109B]) == before, "voice data changed"
     rows = t.ed.text().splitlines()
-    assert "1-6 OP F4 Graph F5 Name" in rows[23] and rows[24].endswith("F2 PEG F3 Scale"), rows[23:]
+    assert "Arrows select" in rows[23] and "Esc Help" in rows[25], rows[23:]
     t.key("2", .3)
     t.key("F2", .6)                             # editing still works after it
     assert "Pitch EG" in t.ed.text().splitlines()[3]
     t.wait("E29 selected", lambda: t.ram(0x20A3) == 28)
-    print("PASS: operator keys 1-6, titles, voice data, F2 hint")
+    print("PASS: operator keys 1-6, titles, voice data, Edit footer")
 
 
 def check_steps():
@@ -330,7 +377,7 @@ def check_steps():
 
 CHECKS = {"name": check_name, "store": check_store, "recall": check_recall,
           "directory": check_directory, "reload": check_reload,
-          "help": check_help, "cartridge": check_cartridge,
+          "limits": check_limits, "help": check_help, "cartridge": check_cartridge,
           "slot": check_slot, "protected": check_protected, "cartstore": check_cartstore,
           "operators": check_operators, "steps": check_steps}
 

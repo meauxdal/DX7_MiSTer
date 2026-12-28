@@ -43,7 +43,7 @@ Goal: a TV screen that works like Yamaha's 1984 MSX "DX7 Voicing Program" (YRM-1
 
 ### 5. Input
 
-- The PC keyboard currently is the DX7 panel. Add a toggle key (e.g. Scroll Lock, shown in the header) between Panel and Editor modes; Editor mode uses the YRM-103 keys above (arrows, HOME/DEL/INS, TAB, F1, SELECT/GRAPH on spare keys, 1-6).
+- F10 selects Panel or Editor. The PC value keys below replace the original MSX Home/Delete/Insert combination.
 - MiSTer joypad too, for couch use on a CRT: d-pad = cursor, A/B = YES/NO, shoulders = ±10 / block jump, Start = Directory/Edit, Select = SELECT/TAB.
 - Graphics as built (phase 4): a 6 bit x 8192 graphics memory in `dx7_editor.sv` ($8000-$9FFF, write only) that `dx7_video.sv` lays over the characters in each cell's foreground colour. It covers all but the last 16 cells of the help rows.
 - Algorithm diagrams: `tools/gen_ed_alg.py` reads the connections, carriers and feedback out of the OPS's algorithm ROM (`rtl/mem/ops_alg.hex`), so the diagram shows what the core plays. They are always on the Edit page, cells 11-19 of rows 2-7, each centred there: yellow, or red while the algorithm is being edited.
@@ -56,7 +56,7 @@ Goal: a TV screen that works like Yamaha's 1984 MSX "DX7 Voicing Program" (YRM-1
 - Directory F2 stores to the highlighted slot through MEMORY INT/CRT and STORE held with the number. F4 recalls through FUNCTION, 9, YES, YES. Both wait for Enter or Esc. Edit F5 presses E32 and holds EDIT for character entry. The editor queues switch codes and highlights the character at the firmware’s $F9 pointer. The LCD models implement cursor shifts for this mode.
 - F11 switches between Play and Panel/Editor. Both displays show rejected bank files for 240 frames outside the OSD. Editor STAT bit 4 carries the warning.
 - Joypad as built: `rtl/board/dx7_pad.sv` turns pad presses into the editor's key events and waits for the editor to take each one. It works in both key layouts and not in Play. The d-pad, A and B repeat after 400 ms, every 110 ms, because the editor needs 100 ms per DX7 button press. A and X have codes of their own ($91, $92), since what they do depends on the page: A loads a voice in the Directory and is +1 elsewhere; X steps through the page's views (in Edit: EG, EG graphs, scaling, scaling graphs). Block jumps and operator on/off are not on the pad. `sh sim/run_pad.sh` checks the hardware side, `sim/check_editor_pad.py` (part of `run_editor.sh`) the program side.
-- As built (phase 2): F10 toggles (DX7.sv; Scroll Lock is taken by MiSTer Main for joystick emulation; rows 0-1 show "Panel"/"Editor"). In Editor mode: F1 flips Directory/Edit, cursor keys move, Home/Del or - / = step ±1, PgDn/PgUp or Ins + Home/Del step ±10. The editor's switches go through `$5006` (dx7_editor.sv) and are ORed with the keyboard panel's. It presses one button per 6 frames (3 down, 3 up) and rereads the firmware's state before each press: EDIT until in edit mode, OP SELECT until the operator matches, the parameter's button until it (and its sub-parameter: EG rate/level 1-4, curve/depth L/R, osc mode/sync) is selected, then YES/NO. Those sub-parameters live in the main CPU's on-chip RAM ($94-$96), which dx7_main.sv copies for the editor ($3000-$307F on the editor's bus). The page follows the firmware's mode (EDIT shows the Edit page, play mode the Directory). Red cursor = the parameter the firmware has selected; yellow = where the editor is still heading.
+- As built (phase 2): F10 toggles (DX7.sv; Scroll Lock is taken by MiSTer Main for joystick emulation; rows 0-1 show "Panel"/"Editor"). In Editor mode: F1 flips Directory/Edit, cursor keys move, - / = step by one, PgDn/PgUp by ten. Home/End use the slider for maximum/minimum. Directory uses Home/End for first/last and PgUp/PgDn to change columns. The editor's switches go through `$5006` (dx7_editor.sv) and are ORed with the keyboard panel's. It presses one button per 6 frames (3 down, 3 up) and rereads the firmware's state before each press: EDIT until in edit mode, OP SELECT until the operator matches, the parameter's button until it (and its sub-parameter: EG rate/level 1-4, curve/depth L/R, osc mode/sync) is selected, then YES/NO. Those sub-parameters live in the main CPU's on-chip RAM ($94-$96), which dx7_main.sv copies for the editor ($3000-$307F on the editor's bus). The page follows the firmware's mode (EDIT shows the Edit page, play mode the Directory). Red cursor = the parameter the firmware has selected; yellow = where the editor is still heading.
 - Edit page layout, values and cursor fields are one table in tools/gen_ed_edit.py (generated into sim/out/edit_page.inc at build time; up/down/left/right neighbours computed from the positions). sim/editor_board.py runs the editor program next to the Python board model with the real firmware, to test injection end to end.
 - Phase 3 adds a dedicated Function page. In Editor keyboard mode, Tab opens it from Directory or Edit, and pressing the panel's FUNCTION switch also opens it. Up and Down move through Poly/Mono (F2), Pitch Bend Range (F3), Pitch Bend Step (F4), Portamento Mode (F5), Glissando (F6), and Portamento Time (F7). The editor reads the settings from firmware and uses the same YES/NO keys as Edit. Portamento Mode shows Retain or Follow in Poly and Fingered or Full Time in Mono. When Pitch Bend Step is nonzero, the bend range displays 12 semitones, as on the firmware LCD. Tab returns to the previous view. The next edit from that view selects the appropriate firmware control.
 - In Function, F6 opens Mod Wheel (buttons 17-20), F7 Foot Controller (buttons 21-24), F8 Channel Aftertouch (29-32), and F9 Breath Controller (25-28). Each view selects Range first and shares Pitch, Amplitude and EG Bias fields. Repeat the same key to return to general Function. The editor taps the firmware buttons and reads back Function RAM. Wheel, foot and pressure start at range 50 with Pitch only, breath at zero with assignments off.
@@ -78,12 +78,12 @@ Directory:
 |...  (16 rows)                          |
 |16 BASS    2  32 TAKE OFF   48 ------   |
 |                                        |
-| Arrows choose    Enter load voice      |
+| Arrows choose       Enter load         |
 | Loading replaces unsaved edits.        |
 |                                        |
-| F2 Store to yellow slot   F4 Recall    |
-| F3 Internal / Cartridge                |
-| F1 Edit   Tab Func  F10 Panel  F11 Play|
+| F2 Store    F3 Bank    F4 Recall       |
+|                                        |
+| F1 Edit        Tab Function  Esc Help  |
 ```
 
 F3 switches the bank shown in columns 1 and 2. Column 3 remains empty.
@@ -102,18 +102,18 @@ Edit (rows 2-25):
 |99 [=] 99 [=] Frq  |99 [=] 99 [=]  Frq    |
 |99 [=] 00 [=] 01.00|99 [=] 00 [=] 01.00   |
 |  ... operators 3/4 and 5/6 the same ...  |
-| Arrows -/= val 1-6 OP F4 Graph F5 Name |
-| E21 EG Rate      1 OP1 F2 PEG F3 Scale |
-| F1 Dir    Tab Func  F10 Panel  F11 Play|
+| Arrows select    - / = adjust          |
+| E21 EG Rate      1 OP1                 |
+| F1 Directory   Tab Function  Esc Help  |
 ```
 
-### Bottom rows (zero-based)
+### Reference cards and data entry
 
-- Directory uses rows 19–24 for the active keyboard map. In Editor, keep the warning next to Enter and separate loading from Store and Recall.
-- Edit reserves rows 19–22 for operators 5 and 6. Row 23 holds the main keys. Row 24 keeps columns 1–23 for the live firmware selection. The remaining columns show the next F2 and F3 views or Panel No/Yes. F4 shows Graph or Nums. T/Y appears beside the width only for Editor envelope graphs.
-- Function lists Editor controller shortcuts on row 19, the return tip on controller pages on row 20 and alternate step keys on row 21. Rows 23–24 show selection and value keys or Panel controls. The setting numbers are DX7 buttons.
-- Row 25 carries navigation and F10/F11. A confirmation, operation in progress or name entry takes priority over bank rejection, which takes priority over navigation. Esc is offered only before confirmation.
-- These inline hints keep the live selection visible without another page or key binding. The README lists alternate keys and joypad controls.
+Esc toggles the card for the keyboard owner and current page. The Editor redraws rows 2–25 and clears the graph bitmap. The LCD and LEDs remain live. The page, target and graph settings survive the flip. Writing bit 0 of `$5005` inhibits Panel switches while the card is open. Esc cancels unanswered Store/Recall prompts and ends name entry. Play draws its own card over the voice list and keeps the keyboard and MIDI active.
+
+Directory keeps the load warning near Enter. Edit shows selection and adjustment keys on row 23 and the firmware parameter on row 24. Function lists controller keys on rows 19–20. Row 25 carries navigation and Esc Help. Confirmation, operation progress or naming takes priority over bank rejection and navigation.
+
+Once the firmware has selected the field, Home/End write 255/0 to the shared data entry slider at `$5007` (ADC channel 0). A stationary slider sends no new event. When within 12 counts of the requested end, first move 12 counts inward for three frames, then apply the endpoint. The slider stays there for Panel use. The firmware maps ADC values to each parameter's range.
 
 ## Phases
 
