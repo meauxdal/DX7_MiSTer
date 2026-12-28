@@ -399,4 +399,50 @@ Replaying the narrow rule through the silent probes, without C:
 
 B with 3 samples is now in `sim/egs_model.py` and `rtl/sound/dx7_egs.sv`, as a 2-bit counter per slot that any key event clears. "Current EGS" in the tables above means the version before it. `check_silent_stages.py` gives 1208-1231 ms for the delayed doubles of env2 and env4 over 8 phases. After a fast release a silenced voice now rests at 464 to 472 instead of 512, which changes no outcome in these probes.
 
+#### The climb explained (2026-12-27)
+
+One set of rules reproduces the climb with the release rate and nearly everything else in env2 to env6. It was found by searching about 93,000 rule sets on an isolated voice reset and replaying the best 800 against all five recordings (scratch code in `sim/out/reset`, `iso2.cpp` and `full2.cpp`).
+
+1. A release ends as soon as the level is below 16, muted or not. After a fast one, whose steps are 8 or 16, the voice rests a few units above silence, typically at 6 or 14. After R60 it rests at 15.
+2. In the first sample after a key-on the level still falls by one step of the old rate. The new stage only looks at the level after that.
+3. If the first stage is silent, the level is at 0 and no step is due, the stage ends at once.
+4. After a rise to silence the old rate runs on for 2 or 3 samples (rule B, already in the EGS).
+5. A key-off takes effect one sample later than a key-on, so the reset pulse covers 2 or 3 samples instead of 1 or 2.
+
+The climb follows from 1 and 2. During the reset pulse a single step of the previous release rate has to clear the 6 or 14 units that are left. Steps of up to 4 (q56 and below) never do, the mix of 4 and 8 at q57 to q59 does so more and more often, and from q60 on nearly every step does. If the level gets to 0, the stage is skipped, the next one rises to 512 and the key-off brings that back down: the voice ends at zero. If not, the key-off finds the level below 16 and lifts it to 512.
+
+Chance of ending at zero, singles and doubles together:
+
+| Prior attack, release | TX7 (of 32) | Model |
+|---|---:|---:|
+| q12, q38-56 | 3% (of 224) | 1% |
+| q12, q57 | 19% | 21% |
+| q12, q58 | 38% | 46% |
+| q12, q59 | 34% | 65% |
+| q12, q60 | 62% | 89% |
+| q12, q61 | 50% | 89% |
+| q12, q62 | 72% | 89% |
+| q12, q63 | 81% | 87% |
+| q63, q38 (control) | 75% | 81% |
+
+Log likelihood over 40 (env6) and 400 (others) random phases, closer to 0 is better. The best possible for env6 is about -270:
+
+| Rules | env2 | env3 | env4 | env5 | env6 | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| EGS before rule B | -34 | -243 | -63 | -59 | -909 | -1309 |
+| EGS now (rule B) | -23 | -243 | -28 | -56 | -813 | -1164 |
+| All five | -13 | -44 | -4 | -27 | -361 | -449 |
+| without 1, unmuted | -37 | -104 | -4 | -29 | -366 | -540 |
+| without 1, muted | -35 | -106 | -46 | -280 | -1960 | -2427 |
+| without 2 | -37 | -236 | -88 | -59 | -920 | -1340 |
+| without 3 | -16 | -144 | -27 | -49 | -669 | -904 |
+| without 4 | -19 | -44 | -48 | -50 | -756 | -916 |
+| without 5 | -13 | -156 | -22 | -43 | -437 | -672 |
+
+This also clears up rule A: on its own it broke the reloads after a slow release, together with the others it gets them right.
+
+Still off: the model climbs too steeply at q59 to q61. Of the 158 probes in env2 to env5, seven have an outcome that the model gives less than 5% of the time. Four are single onsets 20 to 60 ms late after a fast release, one is q3 in the env3 sweep (254 ms), one is the q20 delay after a slow release in env2, and one is an R60 single in env5 that sounded. The rules describe what the chip does from outside; the real circuit may get there differently.
+
+Rules 1, 2, 3 and 5 are not in the EGS yet.
+
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
