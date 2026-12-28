@@ -386,12 +386,28 @@ A scratch simulator (`sim/out/reset`, not in Git) replays the TX7 firmware's reg
 | A + B + C, 2 extra steps | -152 | -9 | -653 | 1250 / 1270 / 1272 |
 | A + B + C, key-off restarts release | -248 | -120 | -1418 | 1208 / 1229 / 1231 |
 
-- **A, supported:** a release ends once the level is below 16 while the voice is unmuted, but the other stages run on to silence. This alone gives the 160-167 ms (q12) and 78-82 ms (q16) delays of all four long repeats after a slow release, which the current EGS misses. Muted (total level $FF) the release has to run to silence as well, or the fit is lost.
+- **A, incomplete (see the follow-up):** a release ends once the level is below 16 while the voice is unmuted, but the other stages run on to silence. This alone gives the 160-167 ms (q12) and 78-82 ms (q16) delays of all four long repeats after a slow release, which the current EGS misses, but it breaks the reloads after a slow release. Muted (total level $FF) the release has to run to silence as well, or the fit is lost.
 - **B, supported:** after a silent stage has risen to 512, the old rate runs on for 2 or 3 samples before the next stage takes over. That shortens the two-stage delay to the TX7's range. Neither number covers the whole range alone.
 - **C, mixed:** the rise from silence does not wait for a step while the voice is unmuted. It gives the TX7's immediate onsets, but not the late ones, and env6 scores better without it.
 - **Rejected:** a repeated key-off that restarts the release. An unconditional rise without a step also fails, because then every reset ends at zero.
 - **Not explained:** the climb with the release rate. With these rules the q12 trials end at zero in about 18% of cases at every release rate, where the TX7 goes from 3% to 81%, and the q63 control always ends at zero instead of in 75%. The one or two samples that the pulse covers do not make up for that. One step of 8 clearing a remainder of 4 to 7 units would start the climb at the right rate, but no combination tried leads there. After a fast release the rules also leave 6 or 14 units, where the TX7 mostly leaves none.
 
-None of this has been checked against the audible stages (env and env2 levels), so the EGS model and RTL are still unchanged.
+#### Follow-up: B only after silent rises (2026-12-27)
+
+The simulator above applied B after every rise. Against the audible levels of env and env2 (138 levels, 16 phases, the step limit of 8 kept) that raises the mean error from 0.450 to 0.659 dB with 2 samples and 0.803 dB with 3. Limited to rises whose target is silence, the error stays at 0.452 and 0.451 dB. A does not change it either (0.451 dB). The 138 levels are a reconstructed set, so these figures only compare with each other, not with the 0.32 dB given earlier.
+
+Replaying the narrow rule through the silent probes, without C:
+
+| Rules | env2 | env3 | env4 | env5 | env6 |
+|---|---:|---:|---:|---:|---:|
+| Current EGS | -42 | -291 | -76 | -67 | -1141 |
+| B, 2 samples | -28 | -291 | -29 | -61 | -948 |
+| B, 3 samples | -28 | -291 | -29 | -61 | -947 |
+| A + B, 3 samples | -60 | -183 | -19 | -46 | -555 |
+
+- **B alone is a clean gain.** It moves both q20 delays in env2, all six delayed doubles after a q63 attack in env4 and the 11 in the env6 control into the TX7's range. No probe loses more than 15 points of predicted chance. Three samples give about 1229 ms and two about 1270 ms; the TX7's median is 1239 ms.
+- **A is not ready,** although its total is better. It corrects the repeats after a slow release, but turns the reloads after one from always silent, as on the TX7, to never silent: four in env3 and three in env2. Ending the release at 16 while muted as well restores those, but then spoils the fast releases in env3 and env4. Something about the reset pulse is still missing, probably the same thing that causes the climb.
+
+The EGS model and RTL are still unchanged.
 
 `python sim/check_compare_tx7.py` tests the tool on synthetic recordings with known faults (15 seconds). The factory voices in it are stand-ins, so that section is only tested to run.
