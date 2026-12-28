@@ -111,7 +111,7 @@ The **Directory** lists the internal or the cartridge voices. Move the yellow cu
 | Keys | Action |
 | --- | --- |
 | `F1` | Switch between Directory and Edit |
-| `F2` in Edit | Switch between LFO and pitch envelope (Pitch EG) |
+| `F2` in Edit | Switch between LFO and pitch envelope (Pitch EG), which is a graph too after `F4` |
 | `F3` in Edit | Switch the operator blocks between envelopes (EG) and keyboard scaling: left/right curve and depth, break point (BP) |
 | `F4` in Edit | Switch the operator blocks between numbers and graphs |
 | `T` / `Y` with envelope graphs | Halve / double the time shown, from 0.5 to 16 seconds |
@@ -126,7 +126,7 @@ The **Directory** lists the internal or the cartridge voices. Move the yellow cu
 
 The Edit page draws the current algorithm. The bracket on the right of an operator is the feedback loop, and an operator that is switched off loses its box.
 
-With graphs, the arrow keys and values work as before. The selected parameter and its value appear below the operator's frequency. Envelope graphs show the note C3 without the output level, and the dotted line is where the key is released. Keyboard scaling graphs show the output level over the whole key range, and the dotted line is the break point.
+With graphs, the arrow keys and values work as before. The selected parameter and its value appear below the operator's frequency. Envelope graphs show the note C3 without the output level, and the dotted line is where the key is released. Keyboard scaling graphs show the output level over the whole key range, and the dotted line is the break point. The pitch envelope graph has a second dotted line at level 50, where the pitch does not change.
 
 ### Joypad
 

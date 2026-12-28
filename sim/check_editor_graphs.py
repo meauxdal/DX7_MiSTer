@@ -9,11 +9,14 @@
   eg       envelope graphs against egs_model.py, every time scale
   scaling  scaling graphs against the curves Yamaha v1.8 computes, and
            those against the published formula
+  peg      the pitch EG's graph against the firmware's rules, 0.5 to 2 s
+  pegslow  the same, 4 to 16 s
+  played   the same graph against a note that Yamaha v1.8 plays
   keys     F4, T, Y, the readout and editing with graphs, against v1.8
 
-diagram and eg need no firmware: the editor runs on a made-up RAM.
+diagram, eg, peg and pegslow need no firmware: the editor runs on a made-up RAM.
 
-Usage: python sim/check_editor_graphs.py [diagram|eg|scaling|keys ...]
+Usage: python sim/check_editor_graphs.py [diagram|eg|scaling|peg|pegslow|played|keys ...]
 The sections are independent, so they can run side by side; default all.
 """
 
@@ -29,6 +32,7 @@ from egs_model import Egs
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import gen_ed_alg  # noqa: E402
+from gen_ed_edit import PEG_LEVELS, peg_row  # noqa: E402
 
 EDIT = 0x1000                   # edit buffer, offset in RAM
 FS = 9.4265e6 / 2 / 96
@@ -302,6 +306,156 @@ def check_scaling():
           f"within {odd})")
 
 
+# The firmware's pitch EG rates and levels for 0-99 are at $2160 in its RAM.
+PEG_HZ = E_HZ / 6335            # its updates, measured on v1.8
+
+
+def peg_graph(ed):
+    return ed.pixels(3, 20, 4, 14)
+
+
+def pitch_envelope(rates, levels, seconds):
+    """Rows covered in every column, by v1.8's PITCH_EG_PROCESS."""
+    level, stage, n, out = levels[3] << 7, 0, 0, []
+    for x in range(COLS):
+        if x == COLS // 2:
+            stage = 4
+        lo = hi = level
+        while n < (x + 1) * seconds * PEG_HZ / COLS:
+            n += 1
+            if stage in (3, 5):
+                continue
+            rate, to = rates[min(stage, 3)], levels[min(stage, 3)] << 7
+            if level < to:
+                level += rate
+                done = level >> 8 >= to >> 8
+            else:
+                done = level == to
+                level -= rate
+                done = done or level < 0 or level >> 8 <= to >> 8
+            if done:
+                level = to
+                stage += 1
+            lo, hi = min(lo, level), max(hi, level)
+        out.append((peg_row(hi >> 8 << 1), peg_row(lo >> 8 << 1)))
+    return out
+
+
+def compare_peg(ed, want, what, slack=1):
+    px = peg_graph(ed)
+    middle = peg_row(128)
+    for x in range(COLS):
+        if x == COLS // 2:                      # the key-off dots
+            assert all(px[y][x] == "#" for y in range(0, 30, 3))
+            continue
+        rows = [y for y in range(ROWS) if px[y][x] == "#"]
+        if x % 4 == 0:                          # the line at level 50
+            assert middle in rows, (what, x)
+            if not want[x][0] <= middle <= want[x][1]:
+                rows.remove(middle)
+        assert rows, (what, x, "\n".join(px))
+        got = {x: (rows[0], rows[-1])}
+        assert near(got, want, x, slack), (what, x, got, want[x],
+                                           "\n".join(px))
+
+
+def check_peg(scales=range(3)):
+    b, ed = still()
+    b.ram[0x10A3] = 28                          # pitch EG rate: its view
+    run(b, ed, .1)
+    tap(b, ed, "F4")
+    for _ in range(abs(scales[0] - 2)):         # 2 s at first
+        tap(b, ed, "T" if scales[0] < 2 else "Y")
+    rnd = random.Random(3 + scales[0])
+    for scale in scales:
+        if scale != scales[0]:
+            tap(b, ed, "Y")
+        seconds = .5 * 2 ** scale
+        sets = [((255, 255, 255, 255), (128, 128, 128, 128)),
+                ((255, 255, 255, 255), (255, 0, 255, 0)),
+                ((60, 30, 20, 40), (166, 95, 128, 128)),
+                ((1, 1, 1, 1), (0, 255, 0, 255))]
+        for _ in range(4):
+            sets.append(([rnd.randrange(1, 256) for _ in range(4)],
+                         [rnd.choice(PEG_LEVELS) for _ in range(4)]))
+        for rates, levels in sets:
+            b.ram[0x1160:0x1168] = bytes((*rates, *levels))
+            run(b, ed, .4)
+            compare_peg(ed, pitch_envelope(rates, levels, seconds),
+                        (seconds, rates, levels))
+    # the scaling view keeps it, and F2 takes it away
+    tap(b, ed, "F3")
+    run(b, ed, .4)
+    compare_peg(ed, pitch_envelope(rates, levels, seconds), "scaling")
+    assert "T/Y Width" in ed.text().splitlines()[7]
+    tap(b, ed, "F2")
+    run(b, ed, .4)
+    assert not any("#" in p for p in peg_graph(ed))
+    assert "T/Y Width" not in ed.text().splitlines()[7]
+    assert "Wave" in ed.text().splitlines()[3]
+    print("PASS: pitch EG graphs follow v1.8's rules, %g to %g s"
+          % (.5 * 2 ** scales[0], seconds))
+
+
+def check_played():
+    t = Bench()
+    t.panel(36)
+    t.panel(28)
+    t.key("F4", .1)                             # 2 s wide
+    rates, levels = (60, 30, 90, 120), (186, 95, 138, 128)
+    t.b.ram[0x1160:0x1168] = bytes((*rates, *levels))
+    # every voice starts from level 4, as after a note played before
+    for v in range(16):
+        t.b.ram[0x1140 + 2 * v:0x1142 + 2 * v] = bytes((levels[3] >> 1, 0))
+    t.b.ram[0x1130:0x1140] = bytes([5] * 16)
+    run(t.b, t.ed, .5)
+    t.b.sub.press(60, 5000)
+    t.wait("the note", lambda: any(v != 5 for v in t.b.ram[0x1130:0x1140]))
+    voice, = (v for v in range(16) if t.b.ram[0x1130 + v] != 5)
+    at = 0x1140 + 2 * voice
+    out, start = [], t.b.cpu.cycles
+    for x in range(COLS):
+        if x == COLS // 2:
+            t.b.sub.release(60)
+            t.wait("key off", lambda: t.b.ram[0x1130 + voice] >= 4)
+            start = t.b.cpu.cycles - x * 2 * E_HZ / COLS
+        seen = [t.b.ram[at]]
+        while t.b.cpu.cycles < start + (x + 1) * 2 * E_HZ / COLS:
+            t.b.run(3000)
+            seen.append(t.b.ram[at])
+        out.append((peg_row(max(seen) * 2), peg_row(min(seen) * 2)))
+    assert len(set(out)) > 10, out
+    compare_peg(t.ed, out, "played")
+    print("PASS: the pitch EG graph is what v1.8 does with a note")
+
+
+def check_pitch_keys(t):
+    """F2 with graphs, the readout and an edit"""
+    def rows():
+        return [v.ljust(40) for v in t.ed.text().splitlines()]
+
+    t.key("F2", .4)
+    t.wait("pitch EG", lambda: t.ram(0x20A3) == 28
+           and rows()[6][34:40] == "R1  %02d" % t.ram(0x207E))
+    assert t.ed.attr_at(6, 38) == 0xF8
+    assert rows()[3][34:39] == "Pitch"
+    assert not any(c.isdigit() for r in (3, 4, 5) for c in rows()[r][20:40])
+    t.wait("its graph", lambda: any("#" in p for p in peg_graph(t.ed)))
+    t.key("DOWN", .6)
+    t.wait("level 1", lambda: t.ram(0x20A3) == 29
+           and rows()[6][34:40] == "L1  %02d" % t.ram(0x2082))
+    run(t.b, t.ed, .5)
+    before, value = peg_graph(t.ed), t.ram(0x2082)
+    t.key("PGDN")
+    t.wait("ten steps", lambda: t.ram(0x2082) == value - 10, 6)
+    assert t.ram(0x2164) == PEG_LEVELS[value - 10]
+    t.wait("the graph follows", lambda: peg_graph(t.ed) != before, 3)
+    t.key("F2", .4)
+    t.wait("LFO", lambda: "Wave" in rows()[3])
+    assert not any("#" in p for p in peg_graph(t.ed))
+    print("PASS: pitch EG graph, readout and edit")
+
+
 def check_keys():
     t = Bench()
     t.panel(10)
@@ -342,6 +496,7 @@ def check_keys():
     t.key("F3", .8)                             # scaling, still graphs
     t.wait("scaling", lambda: rows()[r + 4].ljust(40)[
         c + 14:c + 16] in ("BP", "Lc"))
+    check_pitch_keys(t)
     t.key("F4", .4)                             # back to numbers
     assert "Lft" in rows()[9] and not any(
         "#" in p for p in graph(t.ed, op))
@@ -352,7 +507,9 @@ def check_keys():
 
 
 CHECKS = {"diagram": check_diagram, "eg": check_eg,
-          "scaling": check_scaling, "keys": check_keys}
+          "scaling": check_scaling, "peg": check_peg,
+          "pegslow": lambda: check_peg(range(3, 6)),
+          "played": check_played, "keys": check_keys}
 
 if __name__ == "__main__":
     for section in sys.argv[1:] or CHECKS:

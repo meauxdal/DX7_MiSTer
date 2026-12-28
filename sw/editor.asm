@@ -51,6 +51,7 @@ BMP	equ	$8000			; W: graphics, cell * 8 + pixel row
 VOICES	equ	$1000			; 32 x 128 bytes, packed; name at +118
 CART	equ	$6000			; the cartridge's, in the same form
 EDBUF	equ	$2000			; M_PATCH_BUFFER_EDIT, 155 bytes
+FWPEG	equ	$2160			; pitch EG as it is played: 4 rates, 4 levels
 FWCURVE	equ	$2187			; level scaling, 43 bytes per operator, OP6 first
 OPSTAT	equ	$209B			; operator on/off, bit 0 = OP6
 PATCHNO	equ	$209D			; M_PATCH_NUMBER_CURRENT, 0-31
@@ -124,13 +125,14 @@ A_ALGCUR equ	(MRED<<4)|DBLUE		; while the algorithm is being edited
 ; the graphs in the operator blocks
 GCOLS	equ	14			; cells wide (6 pixels each), 4 high
 GBASE	equ	30			; pixel row of level 0
+GOP_PEG	equ	6			; gop: the pitch EG's graph, after OP6-OP1
 OP_BP	equ	8			; offsets in an operator's parameters
 OP_RS	equ	13
 
 ; work RAM
 GBUF	equ	$0800			; pixels being drawn
 GMAX	equ	GCOLS*8*4
-GKEYS	equ	$0A00			; 6 x 43 bytes: what the graphs show
+GKEYS	equ	$0A00			; 7 x 43 bytes: what the graphs show
 
 ; graphics address of the graph below a block's title at (row, col)
 gcell	function row,col,BMP+(((row)+1)*40+(col))*8
@@ -196,8 +198,8 @@ gwid	rmb	1			; buffer: bytes per cell row
 grows	rmb	1			; cell rows
 gptr	rmb	2
 gdst	rmb	2
-gop	rmb	1			; operator looked at, 0 = OP6
-gdone	rmb	1			; operators drawn, bit 0 = OP6
+gop	rmb	1			; graph looked at, 0 = OP6, 6 = pitch EG
+gdone	rmb	1			; graphs drawn, bit 0 = OP6
 algdone	rmb	1			; nonzero: the diagram is drawn
 algno	rmb	1			; and shows this algorithm
 algops	rmb	1			; with these operators on
@@ -401,8 +403,20 @@ lay_lfo:
 	tst	pitchview
 	beq	lay_b
 	ldx	#t_pitch
+	tst	graph
+	beq	lay_b
+	ldx	#t_pgraph
 lay_b:
 	jmp	texts
+
+; gmore: Z set if X is past the last entry of gplace that is on the
+; screen (the pitch EG's is, if block B shows it)
+gmore:	cpx	#gplace+12
+	bne	gm_end
+	tst	pitchview
+	rts
+gm_end:	cpx	#gplace+14
+	rts
 lay_gr:	ldx	#gplace			; the graphs' own colours
 lay_gb:	ldd	0,x			; graphics address -> cell address
 	lsrd
@@ -429,11 +443,13 @@ lay_g2:	ldaa	#A_GRAPH
 	dec	grows
 	bne	lay_g1
 	pulx
-	cpx	#gplace+12
+	bsr	gmore
 	bne	lay_gb
+	tst	pitchview		; only envelopes have a time scale
+	bne	lay_gt
 	tst	opview
 	bne	lay_lfo
-	ldx	#t_time
+lay_gt:	ldx	#t_time
 	jsr	texts
 	ldx	#pos(7,31)
 	stx	dst
@@ -1140,7 +1156,7 @@ ij_opl:	bitb	0,x
 ij_oph:	eorb	0,x
 	stab	opkeys
 	jmp	press
-opbits:	fcb	1,2,4,8,16,32
+opbits:	fcb	1,2,4,8,16,32,64
 ij_want:
 	tst	want
 	beq	ij_end
@@ -1363,6 +1379,8 @@ ev_ops:	bsr	edit_values
 	ldx	#ev_lfo
 	tst	pitchview
 	beq	ev_block
+	tst	graph			; its graph has a readout instead
+	bne	ev_cur
 	ldx	#ev_pitch
 ev_block:
 	bsr	edit_values
@@ -1423,12 +1441,8 @@ hilite:
 	ldaa	page
 	cmpa	#1
 	bne	hi_at
-	ldaa	#BLOCKB_EG		; block B stays where it is
-	tst	opview
-	beq	hi_v
-	ldaa	#BLOCKB_KS
-hi_v:	cba
-	bls	hi_at
+	bsr	lfofld			; the LFO stays where it is
+	bcc	hi_at
 	jsr	gfield
 hi_at:	ldx	0,x
 hi_lp:	ldaa	attr
@@ -1437,6 +1451,21 @@ hi_lp:	ldaa	attr
 	inx
 	dec	cnt
 	bne	hi_lp
+	rts
+
+; lfofld: carry clear if field B belongs to the LFO; B is kept
+lfofld:	tst	pitchview
+	bne	lf_no
+	ldaa	#BLOCKB_EG
+	tst	opview
+	beq	lf_v
+	ldaa	#BLOCKB_KS
+lf_v:	psha
+	tsx
+	cmpb	0,x
+	pula				; (no flags)
+	rts
+lf_no:	sec
 	rts
 
 ; value formats (gen_ed_edit.py F_*): arg = edit buffer offset, or the
@@ -1955,15 +1984,27 @@ digits:
 	fcb	0,$1C,$20,$3C,$22,$1C,0
 
 ; ------------------------------------------------------ operator graphs
-; One operator is looked at per frame, and drawn again if what its graph
-; shows has changed.
+; One graph is looked at per frame, and drawn again if what it shows has
+; changed: the operators', then the pitch EG's if block B shows it.
 opgraph:
 	ldaa	gop
 	inca
-	cmpa	#6
+	cmpa	#GOP_PEG
 	bcs	og_op
+	bne	og_first
+	tst	pitchview
+	bne	og_op
+og_first:
 	clra
 og_op:	staa	gop
+	cmpa	#GOP_PEG
+	bne	og_ops
+	ldx	#FWPEG
+	stx	src
+	stx	gptr			; (no 9th byte)
+	ldaa	#8
+	bra	og_cmp
+og_ops:
 	; what the graph is made of: a copy of it is kept in GKEYS
 	tst	opview
 	bne	og_ks
@@ -2011,7 +2052,12 @@ og_draw:
 	staa	gdone
 	ldd	#(GCOLS*8<<8)|4
 	jsr	gopen
-	tst	opview
+	ldaa	gop
+	cmpa	#GOP_PEG
+	bne	og_dop
+	jsr	pegcurve
+	bra	og_show
+og_dop:	tst	opview
 	bne	og_dk
 	jsr	egcurve
 	bra	og_show
@@ -2037,9 +2083,10 @@ og_byte:
 og_eq:	inx
 	stx	dst
 og_ret:	rts
-; by buffer index: OP6 first
+; by buffer index: OP6 first; then the pitch EG
 gplace:	fdb	gcell(18,20),gcell(18,0),gcell(13,20)
 	fdb	gcell(13,0),gcell(8,20),gcell(8,0)
+	fdb	gcell(2,20)
 
 ; dotted line down the graph at gx
 dots:	clr	gy
@@ -2123,6 +2170,7 @@ sp_ok:	staa	gy
 ; output level 99. Levels are 24 bits, the EGS's 12-bit level first;
 ; targets have only the top byte. A pixel column is STEPS steps; the
 ; time scale sets how far one step goes. The key is released half way.
+; The pitch EG shares the loop (from ec_go), with its own steps and rows.
 STEPS	equ	8
 egcurve:
 	ldaa	#GCOLS*3
@@ -2181,18 +2229,18 @@ ec_t:	ldab	idx
 	cmpa	#4
 	bne	ec_set
 
-	clr	gx
 	ldd	#0
 	std	lev
-	staa	lev+2
-	staa	stage
-	bsr	newstage
+ec_go:	clr	gx
+	clr	lev+2
+	clr	stage
+	jsr	newstage
 ec_col:	ldaa	gx
 	cmpa	#GCOLS*3
 	bne	ec_run
 	ldaa	#3			; key off
 	staa	stage
-	bsr	newstage
+	jsr	newstage
 ec_run:	ldaa	lev
 	staa	ghi			; range of this column
 	staa	glo
@@ -2221,7 +2269,11 @@ ec_nl:	dec	cnt
 	bne	ec_col
 	rts
 ; B = top byte of a level, 0-240 -> A = pixel row 30-1
-eg_y:	ldaa	#31
+eg_y:	ldaa	gop
+	cmpa	#GOP_PEG
+	bne	ey_op
+	jmp	pg_y
+ey_op:	ldaa	#31
 	mul
 	nega
 	adda	#GBASE
@@ -2229,7 +2281,11 @@ eg_y:	ldaa	#31
 
 ; start stage: its target and speed
 newstage:
-	ldab	stage
+	ldab	gop
+	cmpb	#GOP_PEG
+	bne	ns_op
+	jmp	pg_new
+ns_op:	ldab	stage
 	ldx	#egtgt
 	abx
 	ldaa	0,x
@@ -2276,7 +2332,11 @@ eg_step:
 	ldaa	gx			; stage 4 waits for the release
 	cmpa	#GCOLS*3
 	bcs	ns_end
-es_go:	ldaa	lev
+es_go:	ldaa	gop
+	cmpa	#GOP_PEG
+	bne	es_op
+	jmp	pg_step
+es_op:	ldaa	lev
 	cmpa	tgt
 	bcs	es_rise
 	ldd	lev+1
@@ -2341,6 +2401,86 @@ es_add:	ldd	lev+1
 	bne	es_add
 	rts
 
+; Pitch envelope: what v1.8 does (PITCH_EG_PROCESS), from its own rates
+; and levels. A level is 16 bits, the level's byte * 128, and moves by the
+; rate 186 times a second (6335 cycles, measured) until its top byte gets
+; to the target's; lev holds it in 1/256ths. The rows follow the levels
+; 0-99 as one edits them, with 50, no change of pitch, in the middle.
+PEGSTEP	equ	35			; 256 * 186 Hz * 0.5 s / (84 * STEPS)
+pegcurve:
+	ldaa	#PEGMID			; dotted line at level 50
+	staa	gy
+	clr	gx
+pc_dot:	jsr	plot
+	ldaa	gx
+	adda	#4
+	staa	gx
+	cmpa	#GCOLS*6
+	bcs	pc_dot
+	ldaa	#GCOLS*3		; and at key off
+	staa	gx
+	jsr	dots
+	jsr	gkey
+	stx	eptr
+	ldaa	7,x			; it starts at level 4
+	clrb
+	lsrd
+	std	lev
+	jmp	ec_go
+; B = top byte of a level -> A = pixel row
+pg_y:	ldx	#pegrows
+	abx
+	ldaa	0,x
+	rts
+pg_new:	ldab	stage
+	ldx	eptr
+	abx
+	ldaa	4,x
+	clrb
+	lsrd
+	std	v16			; target
+	ldaa	0,x
+	ldab	#PEGSTEP
+	mul
+	std	spd+1
+	clr	spd
+	ldaa	tscale
+	beq	pg_end
+pg_up:	asl	spd+2
+	rol	spd+1
+	rol	spd
+	deca
+	bne	pg_up
+pg_end:	rts
+pg_step:
+	ldx	lev
+	cpx	v16
+	beq	pg_hit
+	bcs	pg_rise
+	ldd	lev+1
+	subd	spd+1
+	std	lev+1
+	ldab	lev
+	sbcb	spd
+	stab	lev
+	bcs	pg_hit
+	cmpb	v16
+	bhi	pg_end
+	bra	pg_hit
+pg_rise:
+	ldd	lev+1
+	addd	spd+1
+	std	lev+1
+	ldab	lev
+	adcb	spd
+	stab	lev
+	cmpb	v16
+	bcs	pg_end
+pg_hit:	ldx	v16
+	stx	lev
+	clr	lev+2
+	jmp	es_adv
+
 ; attenuation of EG levels 0-19; from 20 on it is 99 - level
 lowlev:	fcb	127,122,118,114,110,107,104,102,100,98
 	fcb	96,94,92,90,88,86,85,84,82,81
@@ -2362,7 +2502,7 @@ gl_v:	ldaa	#6
 	ldx	gptr
 	rts
 
-; readout: the operators' fourth rows: the parameter that the firmware has
+; readout: the graphs' fourth rows: the parameter that the firmware has
 ; selected, and the one the editor is heading for
 readouts:
 	ldaa	#A_VAL
@@ -2387,7 +2527,7 @@ ro_sp:	std	0,x
 	dec	cnt
 	bne	ro_sp
 	pulx
-	cpx	#gplace+12
+	jsr	gmore
 	bne	ro_clr
 	ldab	fwfld
 	bsr	ro_one
@@ -2396,14 +2536,9 @@ ro_sp:	std	0,x
 	ldab	target
 ro_one:	cmpb	#$FF
 	beq	ro_end
-	tst	opview			; block B and no field have none
-	bne	ro_ks
-	cmpb	#BLOCKB_EG
+	jsr	lfofld			; the LFO and no field have none
 	bcc	ro_end
-	bra	ro_go
-ro_ks:	cmpb	#BLOCKB_KS
-	bcc	ro_end
-ro_go:	bsr	gfield
+	bsr	gfield
 	ldab	4,x
 	cmpb	#$FF
 	beq	ro_end
@@ -2905,6 +3040,16 @@ t_edhd:
 	fcb	0
 	fdb	0
 
+t_pgraph:
+	fdb	pos(3,34)
+	fcb	A_LBL
+	fcc	"Pitch"
+	fcb	0
+	fdb	pos(4,34)
+	fcb	A_LBL
+	fcc	"EG"
+	fcb	0
+	fdb	0
 t_time:
 	fdb	pos(7,20)
 	fcb	A_LBL

@@ -79,6 +79,7 @@ value(6, 8, F_ONOFF, 136, button=16, sub=(OSC_FLAG, 1))
 # frequency in the third row, and the rest one at a time in the fourth
 # (the "readout": two letters and the value).
 BLOCK_ROW = 8
+PITCH_ROW = 2                  # the pitch EG's graph is placed like theirs
 GRAPH_COL = 14                 # first cell right of the graph
 shown_at = {}                  # field record -> (cell, label, format, arg)
 
@@ -191,8 +192,31 @@ for stage in range(4):
     col = 26 + stage * 3
     label(6, col, str(stage + 1))
     value(4, col, F_D2, 126 + stage, button=28, sub=(EG_SUB, stage))
+    readout(PITCH_ROW, 20, "R%d" % (stage + 1), F_D2, 126 + stage)
     value(5, col, F_D2, 130 + stage, button=29, sub=(EG_SUB, stage))
+    readout(PITCH_ROW, 20, "L%d" % (stage + 1), F_D2, 130 + stage)
 pitch = (labels, values, fields)
+
+# The graph's rows follow the levels as they are edited, 0-99, with 50 (no
+# change of pitch) in the middle. The firmware turns them into 0-255 with
+# steps of one from 17 to 85 and larger ones outside.
+PEG_LEVELS = [0, 12, 24, 33, 43, 52, 60, 67, 72, 76, 79, 82, 85, 87, 89, 91,
+              93, *range(95, 164), 166, 168, 171, 174, 177, 181, 186, 193,
+              201, 210, 220, 231, 243, 255]
+PEG_TOP, PEG_MID, PEG_BOTTOM = 1, 15, 30
+assert len(PEG_LEVELS) == 100 and PEG_LEVELS[50] == 128
+
+
+def peg_row(b):
+    """Pixel row of the firmware's level b (0-255)"""
+    k = max(i for i, v in enumerate(PEG_LEVELS) if v <= b)
+    level = k
+    if k < 99:
+        level += (b - PEG_LEVELS[k]) / (PEG_LEVELS[k + 1] - PEG_LEVELS[k])
+    if level < 50:
+        return round(PEG_BOTTOM - (PEG_BOTTOM - PEG_MID) * level / 50)
+    return round(PEG_MID - (PEG_MID - PEG_TOP) * (level - 50) / 49)
+
 
 # ------------------------------------------------------------ neighbours
 
@@ -320,9 +344,16 @@ def main():
     w(f"OPFIELDS\tequ\t{len(common[2])}")
     w(f"EGSTEP\tequ\t{len(op_eg[2]) // 6}")
     w(f"KSSTEP\tequ\t{len(op_ks[2]) // 6}")
-    assert len(shown_at) == 6 * 3 + len(op_eg[2]) + len(op_ks[2])
-    write_graph_fields(w, "gfl_EG", common[2] + op_eg[2])
-    write_graph_fields(w, "gfl_KS", common[2] + op_ks[2])
+    assert len(shown_at) == 6 * 3 + sum(len(v[2])
+                                        for v in (op_eg, op_ks, pitch))
+    write_graph_fields(w, "gfl_EG", common[2] + op_eg[2] + pitch[2])
+    write_graph_fields(w, "gfl_KS", common[2] + op_ks[2] + pitch[2])
+    w("; pitch EG graph: pixel row by the top byte of the level")
+    w(f"PEGMID\tequ\t{PEG_MID}")
+    w("pegrows:")
+    for i in range(0, 128, 16):
+        w("\tfcb\t" + ",".join(str(peg_row(2 * v))
+                              for v in range(i, i + 16)))
     w("; algorithm diagrams (gen_ed_alg.py)")
     gen_ed_alg.asm(w)
     counts = []
