@@ -17,7 +17,8 @@
 ; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, F3
 ; swaps the operators' EGs and keyboard scaling, F4 their numbers and
 ; graphs (T and Y change the graphs' time scale), and F6-F9
-; toggle controller settings in Function.
+; toggle controller settings in Function. Directory F2 and F4 confirm
+; Store and Recall. Edit F5 holds CHAR for voice name entry.
 ; the cursor keys move the Edit page cursor, 1-6 switch operators, and
 ; Home/Del (or - / =) step the value by one, PgDn/PgUp (or Ins + Home/Del)
 ; by ten. The editor never writes the firmware's memory: it presses the
@@ -37,7 +38,7 @@
 
 ; ------------------------------------------------------------- hardware
 SCR	equ	$4000
-STAT	equ	$5000			; R: b0 vblank, b1 firmware, b2 keys, b3 cartridge
+STAT	equ	$5000			; R: b0 vblank, b1 firmware, b2 keys, b3 cartridge, b4 bank rejected
 LEDL	equ	$5001			; LED segments, active low
 LEDR	equ	$5002
 KEYC	equ	$5003			; last PS/2 key code
@@ -77,6 +78,7 @@ FW_EG	equ	FWRAM+$95		; E21/E22 rate/level 1-4 (0-3)
 FW_OSC	equ	FWRAM+$96		; E17 osc mode (0) / sync (1)
 
 ; panel switches (dx7_panel_kbd.sv numbering)
+SW_STORE equ	32
 SW_OPSEL equ	35
 SW_EDIT	equ	36
 SW_INT	equ	37
@@ -213,6 +215,14 @@ spd	rmb	3			; its step
 tgt	rmb	1
 stage	rmb	1
 egtgt	rmb	4			; targets of the stages
+storebank rmb	1			; captured together with dirvoice
+action	rmb	1			; 1 Store, 2 Recall, 3 name
+stepno	rmb	1			; 0 awaiting confirmation
+qread	rmb	1
+qwrite	rmb	1
+closing	rmb	1
+notice	rmb	1
+nameq	equ	$0C00			; 16 queued panel keys
 egq	rmb	4			; rates of the stages, 0-63
 
 ; ---------------------------------------------------------------- code
@@ -245,6 +255,9 @@ reset:
 	clr	dirload
 	clr	opkeys
 	clr	dirview
+	clr	action
+	clr	notice
+	clr	stepno
 	ldaa	#$FF
 	staa	prevcrt
 	staa	dircur
@@ -316,7 +329,8 @@ fr_ed:	ldaa	page
 	jsr	edit_draw
 	bra	fr_inj
 fr_fn:	jsr	func_draw
-fr_inj:	jsr	inject
+fr_inj:	jsr	message
+	jsr	inject
 	jmp	frame
 
 ; ------------------------------------------------- static page layout
@@ -567,14 +581,45 @@ kp_ev:	ldab	KEYC
 	bne	kp_end
 	clr	insdn
 kp_end:	rts
-kp_dn:	bita	#1
+kp_dn:	tst	action
+	beq	kp_normal
+	jmp	modal_key
+kp_normal:
+	bita	#1
 	beq	kp_plain
 	jmp	kp_ext
 kp_plain:
 	cmpb	#PAD_A
 	bcs	kp_f1
 	jmp	kp_pad
-kp_f1:	cmpb	#$05			; F1: other page
+kp_f1:	cmpb	#$03			; F5 in Edit
+	bne	kp_directory
+	ldaa	page
+	cmpa	#1
+	bne	kp_ignore
+	jmp	name_start
+kp_directory:
+	tst	page
+	bne	kp_page
+	cmpb	#$06
+	beq	kp_store
+	cmpb	#$0C
+	bne	kp_page
+	ldaa	#2
+	jmp	confirm
+kp_store:
+	ldaa	dircur
+	cmpa	dirmax
+	bcc	kp_ignore
+	staa	dirvoice
+	ldaa	dirview
+	staa	storebank
+	ldaa	#1
+	jmp	confirm
+kp_ignore:
+	rts
+kp_page:
+	cmpb	#$05			; F1: other page
 	bne	kp_f2
 	ldaa	voicepg
 	eora	#1
@@ -628,7 +673,7 @@ kp_ctrlkeys:
 kp_ctrl:
 	ldab	page
 	cmpb	#PAGE_FUNC
-	bne	kp_end
+	bne	kp_ignore
 	cmpa	funcview
 	bne	kp_view
 	clra
@@ -865,6 +910,8 @@ follow:
 	cmpa	prevmd
 	beq	fo_end
 	staa	prevmd
+	tst	action
+	bne	fo_end
 	tst	dirload			; our own MEMORY press: keep the page
 	bne	fo_end
 	cmpa	#PAGE_FUNC
@@ -1124,9 +1171,14 @@ inject:
 	cmpa	#3
 	bne	ij_end
 	ldaa	injsw			; release
+	bmi	ij_end			; modifier held across taps
 	staa	SWIO
 ij_end:	rts
-ij_go:	ldaa	dirload
+ij_go:	tst	action
+	beq	ij_normal
+	jmp	action_step
+ij_normal:
+	ldaa	dirload
 	beq	ij_op
 	; load a voice: the MEMORY buttons also leave Edit and Function
 	dec	dirload
@@ -1242,6 +1294,280 @@ tap_time:
 	staa	injt
 	inc	tries
 	rts
+
+; Directory confirmations capture the slot before MEMORY can move the cursor.
+confirm:
+	tst	dirload
+	bne	ac_ret
+	staa	action
+	clr	stepno
+ac_ret:	rts
+
+name_start:
+	clr	qread
+	clr	qwrite
+	clr	closing
+	ldaa	#3
+	staa	action
+	ldaa	#1
+	staa	stepno
+	clr	want
+	clr	pend
+	clr	opkeys
+	rts
+
+modal_key:
+	tst	stepno
+	bne	mk_name
+	cmpb	#$5A			; Enter
+	bne	mk_cancel
+	inc	stepno
+	rts
+mk_cancel:
+	cmpb	#$76			; Esc
+	bne	ac_ret
+	clr	action
+	rts
+mk_name:
+	psha
+	ldaa	action
+	cmpa	#3
+	pula
+	bne	ac_ret
+	tst	closing
+	bne	ac_ret
+	bita	#1
+	beq	mk_plain
+	ldaa	#SW_NO
+	cmpb	#$6B
+	beq	mk_push
+	inca
+	cmpb	#$74
+	beq	mk_push
+	cmpb	#$5A
+	bne	ac_ret
+mk_close:
+	inc	closing
+	rts
+mk_plain:
+	cmpb	#$5A
+	beq	mk_close
+	cmpb	#$76
+	beq	mk_close
+	ldx	#char_keys
+	clra
+mk_scan:
+	cmpb	0,x
+	beq	mk_push
+	inx
+	inca
+	cmpa	#40
+	bne	mk_scan
+	rts
+mk_push:
+	ldab	qwrite
+	incb
+	andb	#15
+	cmpb	qread
+	beq	ac_ret
+	ldx	#nameq
+	pshb
+	ldab	qwrite
+	abx
+	staa	0,x
+	pulb
+	stab	qwrite
+	rts
+; Yamaha v1.8 TABLE_ASCII_CHARS, indexed by switch number. EDIT is held.
+char_keys:
+	fcb	$16,$1E,$26,$25,$2E,$36,$3D,$3E,$46,$45	; 1-0
+	fcb	$1C,$32,$21,$23,$24,$2B,$34,$33,$43,$3B	; A-J
+	fcb	$42,$4B,$3A,$31,$44,$4D,$15,$2D,$1B,$2C	; K-T
+	fcb	$3C,$2A,$1D,$22,$35,$1A,$FF,$4E,$49,$29	; U-Z, -, ., space
+
+; Run only between completed taps. A chord holds its modifier across taps.
+action_step:
+	ldab	stepno
+	beq	as_wait
+	ldaa	action
+	cmpa	#3
+	bne	as_dir
+	jmp	as_name
+as_dir:	cmpa	#2
+	beq	as_recall
+	inc	stepno
+	cmpb	#1
+	bne	as_store
+	ldaa	#SW_INT
+	adda	storebank
+	jmp	press
+as_store:
+	cmpb	#2
+	bne	as_slot
+	ldaa	INMODE
+	bne	as_done
+	ldaa	UISEL
+	cmpa	storebank
+	bne	as_done
+	ldaa	#SW_STORE+$80
+	bra	as_hold
+as_slot:
+	cmpb	#3
+	bne	as_release
+	ldaa	UISEL
+	cmpa	storebank
+	bne	as_release
+	tst	FWRAM+$93		; STORE accepted
+	beq	as_release
+	ldaa	dirvoice
+	jmp	press
+as_release:
+	ldaa	#SW_STORE
+	staa	SWIO
+as_done:
+	clr	action
+as_wait:
+	rts
+as_hold:
+	staa	SWIO
+	ldaa	#6
+	staa	injt
+	ldaa	#$FF			; skip automatic release
+	staa	injsw
+	rts
+as_recall:
+	inc	stepno
+	cmpb	#1
+	bne	ar_fn
+	ldaa	#SW_FUNC
+	jmp	press
+ar_fn:	cmpb	#2
+	bne	ar_yes
+	ldaa	#8			; Function 9
+	jmp	press
+ar_yes:	cmpb	#5
+	beq	ar_end
+	ldaa	INMODE
+	cmpa	#2
+	bne	as_done
+	ldaa	CURFUN
+	cmpa	#8
+	bne	as_done
+	ldaa	#SW_YES
+	jmp	press
+ar_end:	clr	action
+	ldaa	#1
+	jmp	setpage
+
+as_name:
+	cmpb	#1
+	bne	an_select
+	inc	stepno
+	ldaa	INMODE
+	cmpa	#1
+	bne	an_edit
+	jmp	action_step
+an_edit:
+	ldaa	#SW_EDIT
+	jmp	press
+an_select:
+	cmpb	#2
+	bne	an_hold
+	inc	stepno
+	ldaa	#31			; Edit 32
+	jmp	press
+an_hold:
+	cmpb	#3
+	bne	an_type
+	ldaa	UISEL
+	cmpa	#3
+	bne	as_done
+	inc	stepno
+	ldaa	#SW_EDIT+$80
+	bra	as_hold
+an_type:
+	ldaa	STAT
+	bita	#4
+	beq	an_end
+	tst	FWRAM+$99		; CHAR mode must still be active
+	beq	an_end
+	ldab	qread
+	cmpb	qwrite
+	bne	an_pop
+	tst	closing
+	bne	an_end
+	rts
+an_end:	ldaa	#SW_EDIT
+	staa	SWIO
+	clr	action
+	rts
+an_pop:	ldx	#nameq
+	abx
+	incb
+	andb	#15
+	stab	qread
+	ldaa	0,x
+	jmp	press
+
+; Replace the bottom hint only while a prompt or error is active.
+message:
+	ldaa	STAT
+	bita	#4
+	bne	msg_mode
+	tst	stepno
+	bne	msg_mode
+	clr	action			; cancel unanswered prompts on F10
+msg_mode:
+	ldaa	action			; keep confirmations visible during a warning
+	bne	msg_show
+	ldaa	STAT
+	anda	#16
+msg_show:
+	cmpa	notice
+	beq	msg_end
+	staa	notice
+	ldab	#$FF
+	stab	shown			; restore normal hints next frame
+msg_end:	tsta
+	beq	msg_ret
+	ldx	#t_reject
+	cmpa	#16
+	beq	msg_draw
+	ldx	#t_name
+	cmpa	#3
+	beq	msg_draw
+	ldx	#t_recall
+	cmpa	#2
+	beq	msg_draw
+	ldx	#t_store
+msg_draw:
+	jmp	texts
+msg_ret:rts
+
+t_store:
+	fdb	pos(25,0)
+	fcb	A_TGT
+	fcc	" Overwrite slot? Enter yes / Esc cancel "
+	fcb	0
+	fdb	0
+t_recall:
+	fdb	pos(25,0)
+	fcb	A_TGT
+	fcc	" Recall edits? Enter yes / Esc cancel   "
+	fcb	0
+	fdb	0
+t_name:
+	fdb	pos(25,0)
+	fcb	A_TGT
+	fcc	" A-Z 0-9 Space - .  Left/Right Enter end"
+	fcb	0
+	fdb	0
+t_reject:
+	fdb	pos(25,0)
+	fcb	A_CUR
+	fcc	" Bank rejected - voices unchanged       "
+	fcb	0
+	fdb	0
 
 ; -------------------------------------------------------- Function page
 FUNC_COL equ	23			; room for the 16-character portamento label
@@ -1628,7 +1954,17 @@ fm_lp:	ldx	src
 	cmpa	#$7F
 	bcs	fm_put
 fm_sp:	ldaa	#' '
-fm_put:	jsr	putc
+fm_put:	ldab	#A_VAL
+	stab	attr
+	ldab	action
+	cmpb	#3
+	bne	fm_out
+	dex
+	cpx	FWRAM+$F9
+	bne	fm_out
+	ldab	#A_TGT
+	stab	attr
+fm_out:	jsr	putc
 	dec	cnt
 	bne	fm_lp
 	rts
@@ -2690,7 +3026,10 @@ dir_names:
 	tst	CRTINT
 	beq	dn_crt
 	inca
-dn_crt:	cmpa	prevcrt
+dn_crt:	ldab	action
+	cmpb	#1
+	beq	dn_same			; keep the Store destination visible
+	cmpa	prevcrt
 	beq	dn_same
 	staa	prevcrt
 	staa	dirview
@@ -2718,6 +3057,9 @@ dn_ttl:	staa	dirmax
 	bne	dn_cur
 	ldab	PATCHNO
 dn_cur:	stab	cur
+	ldaa	action
+	cmpa	#1
+	beq	dn_go
 	cmpb	dirprev			; voice changed: the cursor follows
 	bne	dn_seed
 	ldaa	dircur
@@ -2955,9 +3297,9 @@ t_common:
 t_keye:
 	fdb	pos(25,1)
 	fcb	A_HELP
-	fcc	"F10 Panel  F1 Directory/Edit"
+	fcc	"F10 Panel F11 Play F1 Dir/Edit"
 	fcb	0
-	fdb	pos(25,31)
+	fdb	pos(25,32)
 	fcb	A_CRED
 	fcc	"Tab Func"
 	fcb	0
@@ -2966,7 +3308,7 @@ t_keye:
 t_keyp:
 	fdb	pos(25,1)
 	fcb	A_HELP
-	fcc	"Panel keys active - F10 for Editor"
+	fcc	"Panel keys active  F10 Editor F11 Play"
 	fcb	0
 	fdb	0
 
@@ -2984,15 +3326,15 @@ t_dir:
 t_dire:
 	fdb	pos(20,1)
 	fcb	A_HELP
-	fcc	"Arrows      choose a voice"
+	fcc	"Arrows choose   F2 Store   F4 Recall"
 	fcb	0
 	fdb	pos(21,1)
 	fcb	A_HELP
-	fcc	"Enter       load it"
+	fcc	"Enter load      F5 Name in Edit"
 	fcb	0
 	fdb	pos(22,1)
 	fcb	A_HELP
-	fcc	"F3          internal / cartridge"
+	fcc	"F3 internal / cartridge"
 	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP
@@ -3034,7 +3376,7 @@ t_edhd:
 	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP
-	fcc	"Arrows - = PgDn/Up 10  1-6 OP  F4 Graph"
+	fcc	"Move - = Pg10 F5 Name 1-6 OP  F4 Graph"
 	fcb	0
 	fdb	pos(24,24)		; the live help line uses cells 1-23
 	fcb	A_HELP

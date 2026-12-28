@@ -123,6 +123,7 @@ module tb_system;
 	// the bank goes in now, with the CPU in reset; clear = undo it
 	task automatic expect_import(input string what, input logic clear);
 		repeat (4) @(negedge clk);
+		if (dut.bank_error) $fatal(1, "Stale rejection after valid import");
 		if (!dut.bank_busy) $fatal(1, "%s was rejected", what);
 		repeat (4100) begin
 			@(negedge clk);
@@ -136,8 +137,9 @@ module tb_system;
 		end
 	endtask
 
-	task automatic expect_no_import();
+	task automatic expect_no_import(input bit rejected = 0);
 		repeat (4) @(negedge clk);
+		if (dut.bank_error !== rejected) $fatal(1, "Wrong bank rejection message");
 		if (dut.bank_busy || dut.bank_we) $fatal(1, "Unexpected import");
 		for (int i = 0; i < 4096; i++)
 			if (dut.board.ram[i] !== 8'h00) $fatal(1, "Unexpected RAM write at %0d", i);
@@ -586,21 +588,35 @@ module tb_system;
 			status[12] = 1;
 			expect_no_import();         // changing it does not bring the bank back
 			status[12] = 0;
+			// A rejected startup file matters only with Last bank selected.
+			status[0] = 1;
+			send_bank(4103);
+			expect_no_import();
+			status[0] = 0;
+			expect_no_import();
+			status[0] = 1;
+			send_bank(4103);
+			status[12] = 1;
+			status[0] = 0;
+			expect_no_import(1);
+			status[12] = 0;
+			send_bank(4104);
+			expect_import("Clear startup warning", 1);
 			// Files picked in the OSD count whatever Startup voices says
 			send_bank(4103);             // truncated
-			expect_no_import();
+			expect_no_import(1);
 			send_bank(4105);             // trailing byte
-			expect_no_import();
+			expect_no_import(1);
 			send_bank(4104, 6);          // bad checksum
-			expect_no_import();
+			expect_no_import(1);
 			send_bank(4104, 3);          // wrong format
-			expect_no_import();
+			expect_no_import(1);
 			send_raw(4095);
-			expect_no_import();
+			expect_no_import(1);
 			send_raw(5000);
-			expect_no_import();
+			expect_no_import(1);
 			send_raw(4096, 100);         // not voice data
-			expect_no_import();
+			expect_no_import(1);
 			send_bank(4104);
 			expect_import("Picked .syx", 1);
 			send_raw(4096);
@@ -619,6 +635,7 @@ module tb_system;
 			status[0] = 0;
 			expect_import("Bank sent at launch", 0);
 			$display("PASS: the last bank goes in when MiSTer releases the reset");
+			if ($test$plusargs("bank_only")) $finish;
 			#1800ms;
 			if (dut.ops.areg[0] != 8'hAF)
 				$fatal(1, "Firmware did not activate BRASS 1 from the startup bank");

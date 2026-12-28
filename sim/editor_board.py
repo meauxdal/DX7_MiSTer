@@ -15,7 +15,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex] [--picture out.ppm]
-Keys: F1 F2 F3 F4 T Y F6 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
+Keys: F1 F2 F3 F4 F5 ESC SPACE A Z DOT T Y F6 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC (Home / Delete) PGUP PGDN MINUS EQ,
 ENTER KPENTER 1-6 (operator on/off), PADA PADX (joypad A and X),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
@@ -32,6 +32,8 @@ EDRATIO = 2
 FRAME = E_HZ / 60
 # DEC / INC are the Home / Delete keys (-1 / +1)
 KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F4": (0x0C, 0),
+        "F5": (0x03, 0), "ESC": (0x76, 0), "SPACE": (0x29, 0),
+        "A": (0x1C, 0), "Z": (0x1A, 0), "DOT": (0x49, 0),
         "T": (0x2C, 0), "Y": (0x35, 0), "F6": (0x0B, 0),
         "F7": (0x83, 0), "F8": (0x0A, 0),
         "F9": (0x01, 0), "TAB": (0x0D, 0),
@@ -60,6 +62,7 @@ class Editor:
         self.scr = bytearray(4096)
         self.bmp = bytearray(8192)     # graphics: cell * 8 + pixel row
         self.kev = None            # (code, flags) waiting
+        self.bank_error = False
         self.keys_on = True        # F10: the PC keyboard drives the editor
         self.taps = []             # (main cycle, switch, pressed)
         self.cpu = HD6303(self.read, self.write)
@@ -81,7 +84,7 @@ class Editor:
         if 0x4000 <= a < 0x5000:
             return self.scr[a - 0x4000]
         if a == 0x5000:
-            return (int(self.vblank()) | 2 | (4 if self.keys_on else 0)
+            return (int(self.vblank()) | 2 | (16 if self.bank_error else 0) | (4 if self.keys_on else 0)
                     | (8 if getattr(self.b, "cart", None) else 0))
         if a == 0x5001:
             return self.b.leds[1]

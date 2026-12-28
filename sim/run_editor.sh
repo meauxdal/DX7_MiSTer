@@ -24,7 +24,7 @@ start() {
 	pids="$pids $!:$log"
 }
 
-for s in directory reload help cartridge slot operators steps; do start directory $s; done
+for s in directory reload help name store protected cartstore recall cartridge slot operators steps; do start directory $s; done
 for s in settings trips wheel foot aftertouch breath; do start function $s; done
 for s in edit breakpoint panel values; do start scaling $s; done
 for s in diagram eg scaling peg pegslow played keys pitchkeys; do start graphs $s; done

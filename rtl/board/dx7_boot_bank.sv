@@ -21,6 +21,7 @@ module dx7_boot_bank (
 	input  logic        wr,
 	input  logic [26:0] addr,
 	input  logic [7:0]  data,
+	output logic        rejected,
 	output logic        busy,
 	output logic        ram_we,
 	output logic [11:0] ram_addr,
@@ -41,6 +42,9 @@ module dx7_boot_bank (
 	wire [11:0] read_addr = state == COPY ? copy_addr + 12'd1 : 12'd0;
 	(* ramstyle = "M10K" *) logic [7:0] bank [4096];
 
+	// Wait for saved options before reporting a bad startup file.
+	assign rejected = state == READY && !dl && !launch && (!at_launch || reload)
+	                  && !(valid && complete);
 	assign busy = state == PREFETCH || state == COPY;
 	assign ram_we = state == COPY;
 	assign ram_addr = copy_addr;
@@ -61,11 +65,11 @@ module dx7_boot_bank (
 				received <= 0;
 				sum <= 0;
 			end else if (state == READY && !launch) begin
-				state <= !at_launch || reload ? PREFETCH : IDLE;
+				state <= valid && complete && (!at_launch || reload) ? PREFETCH : IDLE;
 				copy_addr <= 0;
 			end
 			RECEIVE: if (!dl)
-				state <= valid && complete ? READY : IDLE;
+				state <= READY;
 			else if (wr) begin
 				if (addr != {13'd0, received} || received >= limit)
 					valid <= 0;

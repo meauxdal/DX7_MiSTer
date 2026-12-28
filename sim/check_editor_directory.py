@@ -6,7 +6,7 @@
 changes against Yamaha v1.8.
 
 Usage: python sim/check_editor_directory.py [directory|reload|help|cartridge|
-                                             slot|operators|steps ...]
+                                             slot|operators|steps|name|store|protected|cartstore|recall ...]
 The sections are independent, so they can run side by side; default all.
 """
 
@@ -119,12 +119,108 @@ def check_reload():
     print("PASS: Enter from edit mode, then straight to the Edit page")
 
 
+def check_name():
+    t = Bench()
+    t.key("F1")
+    t.key("F5", .52)
+    assert t.ed.attr_at(3, 0) == CURSOR, t.ed.text()
+    keys = "A LEFT Z SPACE 1 MINUS DOT RIGHT T Y ENTER".split()
+    run(t.b, t.ed, 1.6, [(i * .05, *KEYS[k]) for i, k in enumerate(keys)])
+    name = bytes(t.b.ram[0x1091:0x109B])
+    assert name == b"Z 1-. TY1 ", (name, t.b.lcd.lines(), t.ed.taps)
+    assert t.b.lcd.lines()[1] == "NAME= " + name.decode(), t.b.lcd.lines()
+    assert not any(t.b.sub.panel), t.ed.taps
+    print("PASS: queued name entry, cursor, LCD and CHAR release")
+
+
+def check_protected():
+    t = Bench()
+    before = bytes(t.b.ram[:4096])
+    t.key("DOWN")
+    t.key("F2")
+    t.key("ENTER", .6)
+    assert bytes(t.b.ram[:4096]) == before and t.ram(0x209D) == 0
+    assert not any(t.b.sub.panel)
+    print("PASS: protected Store leaves the bank and selected voice alone")
+
+
+def check_cartstore():
+    t = Bench()
+    before = bytes(t.b.ram[:4096])
+    t.b.insert(before, protect=False)
+    t.panel(34)
+    t.panel(40)
+    t.panel(37)
+    t.key("F3")
+    t.key("DOWN")
+    t.key("DOWN")
+    t.cursor(1)
+    t.key("F2")
+    t.key("ENTER", .8)
+    assert t.b.cart[246:256] == before[118:128], (t.b.lcd.lines(), t.ed.taps)
+    assert t.b.ram[:4096] == before
+    assert not any(t.b.sub.panel)
+    print("PASS: Store to cartridge leaves internal voices unchanged")
+
+
+def check_store():
+    t = Bench()
+    t.panel(33)
+    t.panel(40)
+    t.panel(37)
+    t.key("F1")
+    t.key("F5", .5)
+    t.key("Z")
+    t.key("ENTER", .2)
+    t.key("F1")
+    t.key("DOWN")
+    t.cursor(1)
+    before = bytes(t.b.ram[:4096])
+    t.key("F2")
+    t.key("ESC")
+    assert bytes(t.b.ram[:4096]) == before
+    t.key("F2")
+    t.key("ENTER", .8)
+    assert t.b.ram[246:256] == b"ZRASS   1 ", (t.b.lcd.lines(), t.ed.taps)
+    assert t.b.ram[:128] == before[:128] and t.b.ram[256:4096] == before[256:]
+    assert not any(t.b.sub.panel)
+    print("PASS: Store edits to slot 2 only")
+
+
+def check_recall():
+    t = Bench()
+    t.key("F1")
+    t.key("F5", .5)
+    t.key("Z")
+    t.key("ENTER", .2)
+    t.key("F1")
+    t.key("DOWN")
+    t.key("ENTER", .5)
+    assert t.loaded(1)
+    t.key("F4")
+    t.key("ESC")
+    assert t.loaded(1)
+    t.key("F4")
+    t.key("ENTER", 1)
+    assert t.b.ram[0x1091:0x109B] == b"ZRASS   1 ", (t.b.lcd.lines(), t.ed.taps)
+    assert t.page("Voice Edit") and not any(t.b.sub.panel)
+    print("PASS: Recall restores edits after loading another voice")
+
+
 def check_help():
     t = Bench()
     t.wait("Editor help", lambda: "Enter" in t.ed.text().splitlines()[21])
+    assert "F11 Play" in t.ed.text()
+    t.ed.bank_error = True
+    t.wait("reject", lambda: "Bank rejected" in t.ed.text())
+    t.key("F2")
+    assert "Overwrite slot?" in t.ed.text()
+    t.key("ESC")
+    t.wait("reject after cancel", lambda: "Bank rejected" in t.ed.text())
+    t.ed.bank_error = False
     t.ed.keys_on = False
     t.wait("Panel help", lambda: "F1 STORE" in t.ed.text()
-           and "Panel keys active" in t.ed.text().splitlines()[25])
+           and "F11 Play" in t.ed.text() and "Panel keys active" in t.ed.text().splitlines()[25])
     print("PASS: help follows the keyboard mode")
 
 
@@ -223,9 +319,10 @@ def check_steps():
     print("PASS: a 70-step change arrives complete")
 
 
-CHECKS = {"directory": check_directory, "reload": check_reload,
+CHECKS = {"name": check_name, "store": check_store, "recall": check_recall,
+          "directory": check_directory, "reload": check_reload,
           "help": check_help, "cartridge": check_cartridge,
-          "slot": check_slot,
+          "slot": check_slot, "protected": check_protected, "cartstore": check_cartstore,
           "operators": check_operators, "steps": check_steps}
 
 if __name__ == "__main__":

@@ -41,7 +41,7 @@ The script checks the contents of each ZIP entry by MD5, so renamed dumps work. 
 3. Set **Interface → Play**. Choose **Save Settings** to start with this bank and interface next time.
 4. Close the OSD. Press **Right** to select a voice, then hold `Q` for middle C. Try `Q`, `E` and `T` together for a C major chord. No MIDI equipment is needed.
 
-**Load bank** takes a complete 4,104-byte DX7 bank with a valid checksum, a raw 4,096-byte cartridge dump (`.bin` or `.rom`), or an 8,192-byte dump of a two-bank cartridge, of which it uses bank A. Any other file, such as a single voice, changes nothing. Loading ignores the DX7's memory protection and SysEx receive settings.
+**Load bank** takes a complete 4,104-byte DX7 bank with a valid checksum, a raw 4,096-byte cartridge dump (`.bin` or `.rom`), or an 8,192-byte dump of a two-bank cartridge, of which it uses bank A. If the file is invalid, the screen shows **Bank rejected - voices unchanged** for about four seconds. This also applies to an invalid startup file when **Last bank** is selected. Loading ignores the DX7's memory protection and SysEx receive settings.
 
 **Startup voices** decides what the internal voices are after a launch. **Battery**, the default, keeps the ones in the battery memory file (see below). **Last bank** loads the bank you picked last. MiSTer remembers that file by itself, but its row in the OSD doesn't show the name. Changing Startup voices takes effect at the next launch, after **Save Settings**.
 
@@ -115,7 +115,10 @@ The **Directory** lists the internal or the cartridge voices. Move the yellow cu
 | `F3` in Edit | Switch the operator blocks between envelopes (EG) and keyboard scaling: left/right curve and depth, break point (BP) |
 | `F4` in Edit | Switch the operator blocks between numbers and graphs |
 | `T` / `Y` with envelope graphs | Halve / double the time shown, from 0.5 to 16 seconds |
+| `F2` in Directory | Store the current voice in the highlighted slot |
 | `F3` in Directory | Switch between internal and cartridge voices |
+| `F4` in Directory | Recall the last edit held in the DX7 recall buffer |
+| `F5` in Edit | Edit the ten-character voice name |
 | `Tab` | Open Function or return to the previous page |
 | `F6` / `F7` / `F8` / `F9` in Function | Open Mod Wheel / Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
 | Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |
@@ -123,6 +126,10 @@ The **Directory** lists the internal or the cartridge voices. Move the yellow cu
 | `1`–`6` in Edit | Switch operators 1–6 on or off |
 | `-` / `=` or `Home` / `Delete` | Decrease / increase by 1 |
 | `Page Down` / `Page Up` or `Insert` + `Home` / `Delete` | Decrease / increase by 10 |
+
+**Name** opens the DX7’s character entry mode. Type letters (shown in capitals), digits, spaces, hyphens or periods. Left and Right move the cursor. Each character replaces the one under the cursor. Press `Enter` to finish. The name stays in the edit buffer until you store the voice.
+
+**Store and Recall** both ask for confirmation. Press `Enter` to proceed or `Esc` to cancel. Store overwrites the yellow slot in the displayed bank. First turn off internal memory protection in Panel with `F2`, then `-`, or follow the cartridge instructions above. Return to Editor with `F10`. Recall replaces the current edit with the firmware’s saved edit, for example after loading another voice.
 
 The Edit page draws the current algorithm. The bracket on the right of an operator is the feedback loop, and an operator that is switched off loses its box.
 

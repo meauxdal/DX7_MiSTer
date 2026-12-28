@@ -6,7 +6,7 @@ module dx7_play_display (
 	input logic clk, ce,
 	input logic [9:0] x, y,
 	input logic [15:0] gate,
-	input logic midi_act, rom_ok,
+	input logic midi_act, rom_ok, bank_error,
 	input logic signed [2:0] octave,
 	output logic [12:0] addr,
 	input logic [7:0] q,
@@ -73,8 +73,9 @@ module dx7_play_display (
 	localparam logic [319:0] ROW24 = "  PB     MW     FC     BC     AT        ";
 	localparam logic [319:0] ROW25 = "  MIDI      SUSTAIN      OCTAVE         ";
 	localparam logic [319:0] ROW28 = "  KEYS Z-M Q-I PLAY  LEFT/RIGHT VOICE   ";
-	localparam logic [319:0] ROW29 = "       UP/DOWN OCTAVE                   ";
+	localparam logic [319:0] ROW29 = "  UP/DOWN OCTAVE   F11 PANEL/EDITOR     ";
 
+	localparam logic [319:0] REJECTED = "  BANK REJECTED - VOICES UNCHANGED      ";
 	localparam logic [319:0] READY = "  BANK  INTERNAL                        ";
 	localparam logic [319:0] MISSING = "  CHECK BOOT0.ROM AND BOOT1.ROM         ";
 
@@ -155,7 +156,7 @@ module dx7_play_display (
 					if (col == 6'd32) ch0 = (octave < 0) ? 8'h2D : 8'h2B;
 					if (col == 6'd33) ch0 = dig((octave < 0) ? 4'(-octave) : 4'(octave));
 				end
-				5'd26: ch0 = sat(rom_ok ? READY : MISSING, col);
+				5'd26: ch0 = sat(bank_error ? REJECTED : rom_ok ? READY : MISSING, col);
 				5'd28: begin ch0 = sat(ROW28, col); dim0 = 1'b1; end
 				5'd29: begin ch0 = sat(ROW29, col); dim0 = 1'b1; end
 				default: ;

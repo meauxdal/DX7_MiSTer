@@ -17,7 +17,7 @@
 //                foreground colour << 4 | background colour, MSX palette)
 //   $5000        read: bit 0 vertical blank, bit 1 firmware loaded,
 //                bit 2 the PC keyboard drives the editor (not the panel),
-//                bit 3 a cartridge is in the slot
+//                bit 3 a cartridge is in the slot, bit 4 bank rejected
 //                write: border colour (low 4 bits)
 //   $5001/$5002  read: the left / right LED digit segments (active low,
 //                bit 0 = a ... bit 6 = g, bit 7 = dp)
@@ -55,7 +55,7 @@ module dx7_editor #(
 	input  logic [7:0]  cart_q,
 
 	input  logic        vblank,
-	input  logic        rom_ok,
+	input  logic        rom_ok, bank_error,
 	input  logic [7:0]  led_l,
 	input  logic [7:0]  led_r,
 
@@ -196,7 +196,7 @@ module dx7_editor #(
 	logic [7:0] io_q;
 	always_comb
 		case (addr[3:0])
-			4'd0:    io_q = {4'd0, cart_in, key_en, rom_ok, vblank};
+			4'd0:    io_q = {3'd0, bank_error, cart_in, key_en, rom_ok, vblank};
 			4'd1:    io_q = led_l;
 			4'd2:    io_q = led_r;
 			4'd3:    io_q = kev[7:0];

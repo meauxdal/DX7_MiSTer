@@ -11,7 +11,7 @@
 // low = busy flag (never busy here) and address counter, RS high = the RAM
 // byte at the address counter, which then steps when E falls.
 //
-// Not modelled: busy time (the flag is always 0), display and cursor shift
+// Not modelled: busy time (the flag is always 0), display shift
 // (the firmware's entry mode does not shift), 5x10 font, 1-line mode.
 //
 // The video side reads DDRAM (index 0-39 line 1, 40-79 line 2) and CGRAM
@@ -104,7 +104,7 @@ module hd44780 (
 					8'b1???????: begin ac <= db_q[6:0]; to_cg <= 1'b0; end
 					8'b01??????: begin ac <= {1'b0, db_q[5:0]}; to_cg <= 1'b1; end
 					8'b001?????: ;                       // function set
-					8'b0001????: ;                       // shift
+					8'b00010???: ac <= step(ac, to_cg, db_q[2]); // cursor left/right
 					8'b00001???: begin
 						disp_on   <= db_q[2];
 						cursor_on <= db_q[1];

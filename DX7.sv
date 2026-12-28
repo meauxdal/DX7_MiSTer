@@ -280,7 +280,7 @@ dx7_cart cart
 	.ed_a(ed_cart_a), .ed_q(ed_cart_q)
 );
 
-wire bank_busy, bank_we;
+wire bank_busy, bank_we, bank_rejected;
 wire [11:0] bank_addr;
 wire [7:0] bank_data;
 
@@ -294,7 +294,7 @@ dx7_boot_bank startup_bank
 	.dl(ioctl_download && ioctl_index[5:0] == 6'd2),
 	.raw(ioctl_index[7:6] != 2'd0),
 	.wr(ioctl_wr), .addr(ioctl_addr), .data(ioctl_dout),
-	.busy(bank_busy), .ram_we(bank_we), .ram_addr(bank_addr), .ram_data(bank_data)
+	.rejected(bank_rejected), .busy(bank_busy), .ram_we(bank_we), .ram_addr(bank_addr), .ram_data(bank_data)
 );
 
 // Held 31 clk past every source, so both CPUs read their reset vectors
@@ -522,6 +522,17 @@ wire  [3:0] border;
 wire [12:0] bmp_a;
 wire  [5:0] bmp_q;
 wire        vblank;
+// Keep the message visible for four seconds after the file picker closes.
+reg [7:0] error_frames = 0;
+reg prev_blank;
+wire bank_error = |error_frames;
+always @(posedge clk_sys) begin
+	prev_blank <= vblank;
+	if (bank_rejected) error_frames <= 8'd240;
+	else if (bank_busy || RESET) error_frames <= 0;
+	else if (bank_error && vblank && !prev_blank && !OSD_STATUS)
+		error_frames <= error_frames - 1'b1;
+end
 
 // The joypad always drives the editor, whoever has the PC keyboard
 wire       pad_valid, pad_take;
@@ -537,7 +548,7 @@ dx7_editor editor
 	.clk(clk_sys), .reset(|ed_reset_cnt), .ce(ce_ed),
 	.dx_a(ed_a), .dx_q(ed_q),
 	.cart_in(cart_in), .cart_a(ed_cart_a), .cart_q(ed_cart_q),
-	.vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
+	.bank_error(bank_error), .vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
 	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed),
 	.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),
 	.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
@@ -552,7 +563,7 @@ wire [9:0] x, y;
 wire [23:0] play_rgb;
 dx7_play_display play_display (
 	.clk(clk_sys), .ce(ce_pix), .x(x), .y(y), .gate(gates),
-	.midi_act(LED_USER), .rom_ok(rom_ok && sub_ok), .octave(octave),
+	.bank_error(bank_error), .midi_act(LED_USER), .rom_ok(rom_ok && sub_ok), .octave(octave),
 	.addr(play_a), .q(ed_q), .cur_prog(program_no), .need_int(need_int),
 	.rgb(play_rgb)
 );

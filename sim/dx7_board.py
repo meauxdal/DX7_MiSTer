@@ -52,14 +52,16 @@ class HD44780:
     def _ddidx(self, a):
         return (a & 0x3F) + (40 if a & 0x40 else 0)
 
-    def _step_ac(self):
+    def _step_ac(self, up=None):
+        if up is None:
+            up = self.inc
         if self.to_cg:
-            self.ac = (self.ac + (1 if self.inc else -1)) & 0x3F
+            self.ac = (self.ac + (1 if up else -1)) & 0x3F
         else:
-            a = self.ac + (1 if self.inc else -1)
-            if self.ac == 0x27 and self.inc:
+            a = self.ac + (1 if up else -1)
+            if self.ac == 0x27 and up:
                 a = 0x40
-            elif self.ac == 0x40 and not self.inc:
+            elif self.ac == 0x40 and not up:
                 a = 0x27
             self.ac = a & 0x7F
 
@@ -79,7 +81,8 @@ class HD44780:
         elif v & 0x20:
             pass                                  # function set
         elif v & 0x10:
-            pass                                  # cursor/display shift
+            if not v & 8:
+                self._step_ac(bool(v & 4))
         elif v & 0x08:
             self.display = bool(v & 4)
             self.cursor = bool(v & 2)
