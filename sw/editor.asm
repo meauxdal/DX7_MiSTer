@@ -3291,7 +3291,7 @@ mc_1:	adda	#'0'
 
 ; ------------------------------------------- keyboard owner, LED digits
 kbdmode:
-	ldx	#pos(1,1)
+	ldx	#pos(1,31)
 	stx	dst
 	ldaa	#A_TOP
 	staa	attr
@@ -3306,11 +3306,11 @@ leds:
 	ldaa	LEDL
 	bsr	seg2ch
 	ldab	#A_TOP
-	std	pos(0,36)
+	std	pos(0,7)
 	ldaa	LEDR
 	bsr	seg2ch
 	ldab	#A_TOP
-	std	pos(0,37)
+	std	pos(0,8)
 	rts
 
 ; A = LED segments (active low) -> A = '0'-'9', ' ' when dark, '-' else
@@ -3380,11 +3380,11 @@ s_edtr:	fcc	"Editor"
 	fcb	0
 
 t_common:
-	fdb	pos(0,1)
+	fdb	pos(0,31)
 	fcb	A_TOP
 	fcc	"DX7"
 	fcb	0
-	fdb	pos(0,30)
+	fdb	pos(0,1)
 	fcb	A_TOP
 	fcc	"Voice"
 	fcb	0

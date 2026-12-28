@@ -17,7 +17,7 @@
 // Each cell also shows 6 x 8 pixels of the editor's graphics memory in its
 // foreground colour, on top of the glyph (cells 0-1023 only).
 //
-// Cells 36-39 of rows 0 and 1 show the DX7's two 7-segment LED digits,
+// Cells 7-10 of rows 0 and 1 show the DX7's two 7-segment LED digits,
 // covering the editor's text there. They are lit straight from the LED
 // latches, so any segment pattern shows as the firmware sent it.
 //
@@ -104,7 +104,8 @@ module dx7_video (
 	// every joint, after the proportions of keshikan's DSEG7 Classic Bold.
 	// The height is odd so g has a centre line; LY is even so that 240p,
 	// which shows the even lines, stays symmetrical too.
-	localparam [9:0] LX0 = 10'd514, LX1 = 10'd536, LY = 10'd34;
+	localparam [5:0] LED_C0 = 6'd7;
+	localparam [9:0] LX0 = GX + 12 * LED_C0 + 2, LX1 = LX0 + 22, LY = GY + 2;
 	localparam [2:0] SEG_NONE = 3'd7;
 
 	// segment (0 = a ... 6 = g) at a pixel of the digit, or SEG_NONE
@@ -126,7 +127,7 @@ module dx7_video (
 			led_seg = SEG_NONE;
 	endfunction
 
-	wire in_led   = in_grid && row < 5'd2 && col >= 6'd36;
+	wire in_led   = in_grid && row < 5'd2 && col >= LED_C0 && col < LED_C0 + 6'd4;
 	wire led_dig  = x >= LX1;                      // 0 left, 1 right
 	wire [9:0] lx = x - (led_dig ? LX1 : LX0), ly = y - LY;
 	wire led_box  = lx < 10'd17 && ly < 10'd27;

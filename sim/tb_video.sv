@@ -11,7 +11,7 @@
 // CPU's 128 bytes of on-chip RAM), e.g. in edit mode for the Edit page.
 //
 // vsim ... +bank=<.syx> +out=sim/out/video.ppm [+tv15k=1] [+nofw=1]
-//          [+ram=<hex>] [+leds=<left,right latch bytes, hex, active low>]
+//          [+ram=<hex>] [+leds=<left,right latch bytes, hex, active low>] [+panel]
 
 `timescale 1ns/1ps
 
@@ -19,7 +19,7 @@ module tb_video;
 	logic clk = 0;
 	always #10 clk = ~clk;
 
-	logic       tv15k = 0, rom_ok = 1, reset = 1;
+	logic       tv15k = 0, rom_ok = 1, reset = 1, key_en = 1;
 	logic       ce_pix, hs, vs, de, vblank;
 	logic [7:0] r, g, b;
 	logic [6:0] dd_a;
@@ -61,7 +61,7 @@ module tb_video;
 		.bank_error(1'b0), .cart_in(1'b0), .cart_a(), .cart_q(8'h00),
 		.vblank(vblank), .rom_ok(rom_ok),
 		.led_l(led_l), .led_r(led_r),
-		.key(11'd0), .key_en(1'b1), .sw_inj(),
+		.key(11'd0), .key_en(key_en), .sw_inj(),
 		.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),
 		.scr_a(scr_a), .scr_ch(scr_ch), .scr_at(scr_at), .border(border),
 		.bmp_a(bmp_a), .bmp_q(bmp_q)
@@ -83,6 +83,7 @@ module tb_video;
 		logic [15:0] leds;
 		int fd, n, x, y, lines, t15, nofw, frames;
 		logic [7:0] syx [4104];
+		key_en = !$test$plusargs("panel");
 		if (!$value$plusargs("out=%s", fn)) fn = "sim/out/video.ppm";
 		if (!$value$plusargs("bank=%s", fbank)) fbank = "rom/DX7-ROM1A.syx";
 		if ($value$plusargs("tv15k=%d", t15)) tv15k = t15 != 0;
