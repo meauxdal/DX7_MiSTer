@@ -112,7 +112,7 @@ A_CURN	equ	(WHITE<<4)|MRED		; number of the current voice
 A_CURV	equ	(WHITE<<4)|LBLUE	; name of the current voice
 A_EMPTY	equ	(LBLUE<<4)|DBLUE	; no voice (cartridge, later)
 A_HELP	equ	(DGREEN<<4)|GREY	; key help
-A_CRED	equ	(MAGENTA<<4)|GREY
+A_NAV	equ	(BLACK<<4)|GREY
 A_LBL	equ	(CYAN<<4)|DBLUE		; Edit page labels
 A_VAL	equ	(WHITE<<4)|DBLUE	; Edit page values
 A_CUR	equ	(WHITE<<4)|MRED		; parameter the firmware has selected
@@ -361,12 +361,7 @@ lay_hl:	ldd	#A_HELP
 	jsr	fill
 	ldx	#t_common
 	jsr	texts
-	ldx	#t_keyp			; bottom line: who has the keys
-	ldaa	STAT
-	bita	#4
-	beq	lay_kt
-	ldx	#t_keye
-lay_kt:	jsr	texts
+	jsr	hints
 	tst	fwok
 	bne	lay_pg
 	ldx	#t_nofw
@@ -374,13 +369,7 @@ lay_kt:	jsr	texts
 lay_pg:	tst	page
 	bne	lay_ed
 	ldx	#t_dir
-	jsr	texts
-	ldx	#t_dirp
-	ldaa	STAT
-	bita	#4
-	beq	lay_dh
-	ldx	#t_dire
-lay_dh:	jmp	texts
+	jmp	texts
 lay_ed:	ldaa	page
 	cmpa	#PAGE_FUNC
 	bne	lay_voice
@@ -463,6 +452,11 @@ lay_g2:	ldaa	#A_GRAPH
 	tst	opview
 	bne	lay_lfo
 lay_gt:	ldx	#t_time
+	ldaa	STAT
+	bita	#4
+	bne	lay_width
+	ldx	#t_duration
+lay_width:
 	jsr	texts
 	ldx	#pos(7,31)
 	stx	dst
@@ -474,7 +468,7 @@ lay_gt:	ldx	#t_time
 	ldx	#s_times
 	abx
 	jsr	puts
-	bra	lay_lfo
+	jmp	lay_lfo
 
 ; fill cells from X up to lim with D (A = character, B = attribute)
 fill:
@@ -1523,6 +1517,15 @@ msg_mode:
 	ldaa	STAT
 	anda	#16
 msg_show:
+	tsta
+	beq	msg_state
+	; Once Enter is accepted, Esc can no longer cancel the operation.
+	tst	stepno
+	beq	msg_state
+	cmpa	#3
+	bcc	msg_state
+	oraa	#$80
+msg_state:
 	cmpa	notice
 	beq	msg_end
 	staa	notice
@@ -1530,6 +1533,12 @@ msg_show:
 	stab	shown			; restore normal hints next frame
 msg_end:	tsta
 	beq	msg_ret
+	ldx	#t_storing
+	cmpa	#$81
+	beq	msg_draw
+	ldx	#t_recalling
+	cmpa	#$82
+	beq	msg_draw
 	ldx	#t_reject
 	cmpa	#16
 	beq	msg_draw
@@ -1543,6 +1552,20 @@ msg_end:	tsta
 msg_draw:
 	jmp	texts
 msg_ret:rts
+
+t_storing:
+	fdb	pos(25,0)
+	fcb	A_TGT
+	fcc	" Storing voice...                       "
+	fcb	0
+	fdb	0
+
+t_recalling:
+	fdb	pos(25,0)
+	fcb	A_TGT
+	fcc	" Recalling edits...                     "
+	fcb	0
+	fdb	0
 
 t_store:
 	fdb	pos(25,0)
@@ -3294,23 +3317,60 @@ t_common:
 	fcb	0
 	fdb	0
 
-t_keye:
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"F10 Panel F11 Play F1 Dir/Edit"
-	fcb	0
-	fdb	pos(25,32)
-	fcb	A_CRED
-	fcc	"Tab Func"
-	fcb	0
-	fdb	0
-
-t_keyp:
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"Panel keys active  F10 Editor F11 Play"
-	fcb	0
-	fdb	0
+; Draw only bindings that belong to the active keyboard layout.
+hints:
+	ldaa	STAT
+	bita	#4
+	bne	h_editor
+	ldx	#t_keyp
+	jsr	texts
+	tst	fwok
+	beq	h_done
+	ldaa	page
+	ldx	#t_dirp
+	tsta
+	beq	h_draw
+	ldx	#t_edpanel
+	cmpa	#PAGE_FUNC
+	bne	h_draw
+	ldx	#t_fnpanel
+h_draw:	jmp	texts
+h_done:	rts
+h_editor:
+	ldx	#t_keys
+	jsr	texts
+	tst	fwok
+	beq	h_done
+	ldaa	page
+	ldx	#t_dire
+	tsta
+	beq	h_draw
+	cmpa	#PAGE_FUNC
+	bne	h_edit
+	ldx	#t_fnkeys
+	jsr	texts
+	tst	funcview
+	beq	h_done
+	ldx	#t_fnback
+	bra	h_draw
+h_edit:	ldx	#t_edkeys
+	jsr	texts
+	tst	graph
+	beq	h_pitch
+	ldx	#t_numbers
+	jsr	texts
+h_pitch:
+	ldx	#t_pegkey
+	tst	pitchview
+	beq	h_block
+	ldx	#t_lfokey
+h_block:
+	jsr	texts
+	ldx	#t_scalekey
+	tst	opview
+	beq	h_draw
+	ldx	#t_egkey
+	bra	h_draw
 
 t_dir:
 	fdb	pos(2,0)
@@ -3323,22 +3383,138 @@ t_dir:
 	fcb	0
 	fdb	0
 
+t_keys:
+	fdb	pos(25,21)
+	fcb	A_NAV
+	fcc	"F10 Panel  F11 Play"
+	fcb	0
+	fdb	0
+
+t_keyp:
+	fdb	pos(25,1)
+	fcb	A_NAV
+	fcc	"Panel keys active  F10 Editor F11 Play"
+	fcb	0
+	fdb	0
+
 t_dire:
 	fdb	pos(20,1)
 	fcb	A_HELP
-	fcc	"Arrows choose   F2 Store   F4 Recall"
+	fcc	"Arrows choose    Enter load voice"
 	fcb	0
 	fdb	pos(21,1)
-	fcb	A_HELP
-	fcc	"Enter load      F5 Name in Edit"
-	fcb	0
-	fdb	pos(22,1)
-	fcb	A_HELP
-	fcc	"F3 internal / cartridge"
+	fcb	A_NAV
+	fcc	"Loading replaces unsaved edits."
 	fcb	0
 	fdb	pos(23,1)
 	fcb	A_HELP
-	fcc	"Loading replaces unsaved edits."
+	fcc	"F2 Store to yellow slot   F4 Recall"
+	fcb	0
+	fdb	pos(24,1)
+	fcb	A_HELP
+	fcc	"F3 Internal / Cartridge"
+	fcb	0
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"F1 Edit   Tab Func"
+	fcb	0
+	fdb	0
+
+t_edkeys:
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Arrows -/= val 1-6 OP F4 Graph F5 Name"
+	fcb	0
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"F1 Dir    Tab Func"
+	fcb	0
+	fdb	0
+
+t_numbers:
+	fdb	pos(23,26)
+	fcb	A_HELP
+	fcc	"Nums "
+	fcb	0
+	fdb	0
+
+t_pegkey:
+	fdb	pos(24,24)
+	fcb	A_HELP
+	fcc	"F2 PEG"
+	fcb	0
+	fdb	0
+
+t_lfokey:
+	fdb	pos(24,24)
+	fcb	A_HELP
+	fcc	"F2 LFO"
+	fcb	0
+	fdb	0
+
+t_scalekey:
+	fdb	pos(24,31)
+	fcb	A_HELP
+	fcc	"F3 Scale"
+	fcb	0
+	fdb	0
+
+t_egkey:
+	fdb	pos(24,31)
+	fcb	A_HELP
+	fcc	"F3 EG"
+	fcb	0
+	fdb	0
+
+t_edpanel:
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"F4 OP Select   F5 Edit   F8 Function"
+	fcb	0
+	fdb	pos(24,24)
+	fcb	A_HELP
+	fcc	"-/= No/Yes"
+	fcb	0
+	fdb	0
+
+t_fnkeys:
+	fdb	pos(19,1)
+	fcb	A_LBL
+	fcc	"F6 Wheel  F7 Foot  F8 Touch  F9 Breath"
+	fcb	0
+	fdb	pos(21,1)
+	fcb	A_LBL
+	fcc	"Home/Del step 1   Ins+Home/Del step 10"
+	fcb	0
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"Up/Down select   -/= change value"
+	fcb	0
+	fdb	pos(24,1)
+	fcb	A_HELP
+	fcc	"PgDn/PgUp decrease/increase by 10"
+	fcb	0
+	fdb	pos(25,1)
+	fcb	A_HELP
+	fcc	"Tab Back"
+	fcb	0
+	fdb	0
+
+t_fnback:
+	fdb	pos(20,1)
+	fcb	A_LBL
+	fcc	"Repeat controller key to go back"
+	fcb	0
+	fdb	0
+
+t_fnpanel:
+	fdb	pos(23,1)
+	fcb	A_HELP
+	fcc	"1-8 Q-I A-K Z-,   buttons 1-32"
+	fcb	0
+	fdb	pos(24,1)
+	fcb	A_HELP
+	fcc	"-/= No/Yes   [ ] Data Entry   F5 Edit"
 	fcb	0
 	fdb	0
 
@@ -3374,13 +3550,12 @@ t_edhd:
 	fcb	A_BAR
 	fcc	"         Midi Ch=   "
 	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"Move - = Pg10 F5 Name 1-6 OP  F4 Graph"
-	fcb	0
-	fdb	pos(24,24)		; the live help line uses cells 1-23
-	fcb	A_HELP
-	fcc	"F2 PEG F3 Scale"
+	fdb	0
+
+t_duration:
+	fdb	pos(7,20)
+	fcb	A_LBL
+	fcc	"Width"
 	fcb	0
 	fdb	0
 
@@ -3425,35 +3600,31 @@ t_func:
 	fcb	0
 	fdb	pos(5,2)
 	fcb	A_LBL
-	fcc	"F2 Poly/Mono"
+	fcc	"2  Poly/Mono"
 	fcb	0
 	fdb	pos(7,2)
 	fcb	A_LBL
-	fcc	"F3 Pitch Bend Range"
+	fcc	"3  Pitch Bend Range"
 	fcb	0
 	fdb	pos(9,2)
 	fcb	A_LBL
-	fcc	"F4 Pitch Bend Step"
+	fcc	"4  Pitch Bend Step"
 	fcb	0
 	fdb	pos(11,2)
 	fcb	A_LBL
-	fcc	"F5 Portamento Mode"
+	fcc	"5  Portamento Mode"
 	fcb	0
 	fdb	pos(13,2)
 	fcb	A_LBL
-	fcc	"F6 Glissando"
+	fcc	"6  Glissando"
 	fcb	0
 	fdb	pos(15,2)
 	fcb	A_LBL
-	fcc	"F7 Portamento Time"
+	fcc	"7  Portamento Time"
 	fcb	0
 	fdb	pos(17,2)
-	fcb	A_HELP
-	fcc	"F6 Wheel  F7 Foot  F8 Touch  F9 Breath"
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
+	fcb	A_LBL
+	fcc	"2-7 are DX7 panel button numbers"
 	fcb	0
 	fdb	0
 
@@ -3503,14 +3674,6 @@ t_controller:
 	fdb	pos(13,2)
 	fcb	A_LBL
 	fcc	"EG Bias"
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"Arrows  Home/Del -1/+1  PgDn/PgUp 10"
-	fcb	0
-	fdb	pos(24,1)
-	fcb	A_HELP
-	fcc	"Repeat F6/F7/F8/F9 for Function"
 	fcb	0
 	fdb	0
 

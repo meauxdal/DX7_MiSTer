@@ -4,6 +4,7 @@
 #
 """Check the Edit page's graphics.
 
+  hints    Edit and Function shortcuts follow views and keyboard ownership
   diagram  all 32 algorithms and operators switched off, pixel by pixel
            against tools/gen_ed_alg.py; centred, and red while Alg is edited
   eg       envelope graphs against egs_model.py, every time scale
@@ -17,7 +18,7 @@
 
 diagram, eg, peg and pegslow need no firmware: the editor runs on a made-up RAM.
 
-Usage: python sim/check_editor_graphs.py [diagram|eg|scaling|peg|pegslow|played|keys|
+Usage: python sim/check_editor_graphs.py [hints|diagram|eg|scaling|peg|pegslow|played|keys|
                                              pitchkeys ...]
 The sections are independent, so they can run side by side; default all.
 """
@@ -511,7 +512,43 @@ def check_keys():
     print("PASS: F4, readout, editing with graphs, F3, page change")
 
 
-CHECKS = {"diagram": check_diagram, "eg": check_eg,
+def check_hints():
+    b, ed = still()
+
+    def rows():
+        run(b, ed, .25)
+        return ed.text().splitlines()
+
+    assert "F4 Graph" in rows()[23]
+    tap(b, ed, "F4")
+    screen = rows()
+    assert "T/Y Width" in screen[7] and "F4 Nums" in screen[23]
+    ed.keys_on = False
+    screen = rows()
+    assert "Width" in screen[7] and "T/Y" not in screen[7]
+    assert "F4 OP Select" in screen[23] and "F2 PEG" not in screen[24]
+    assert "F10 Editor" in screen[25]
+    ed.keys_on = True
+    tap(b, ed, "F3")
+    screen = rows()
+    assert "Width" not in screen[7] and "F3 EG" in screen[24]
+    tap(b, ed, "F2")
+    screen = rows()
+    assert "T/Y Width" in screen[7] and "F2 LFO F3 EG" in screen[24]
+    tap(b, ed, "TAB")
+    screen = rows()
+    assert "F6 Wheel" in screen[19] and "Tab Back" in screen[25]
+    assert "F6 Glissando" not in screen[13]
+    tap(b, ed, "F6")
+    assert "Repeat controller key" in rows()[20]
+    ed.keys_on = False
+    screen = rows()
+    assert "F6 Wheel" not in screen[19] and "Repeat" not in screen[20]
+    assert "Data Entry" in screen[24] and "Panel keys active" in screen[25]
+    print("PASS: graph and Function shortcuts follow the view and keyboard")
+
+
+CHECKS = {"hints": check_hints, "diagram": check_diagram, "eg": check_eg,
           "scaling": check_scaling, "peg": check_peg,
           "pegslow": lambda: check_peg(range(3, 6)),
           "played": check_played, "keys": check_keys,

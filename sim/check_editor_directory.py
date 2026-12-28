@@ -180,7 +180,9 @@ def check_store():
     t.key("ESC")
     assert bytes(t.b.ram[:4096]) == before
     t.key("F2")
-    t.key("ENTER", .8)
+    t.key("ENTER")
+    t.wait("Store accepted", lambda: "Storing voice..." in t.ed.text(), .2)
+    run(t.b, t.ed, .68)
     assert t.b.ram[246:256] == b"ZRASS   1 ", (t.b.lcd.lines(), t.ed.taps)
     assert t.b.ram[:128] == before[:128] and t.b.ram[256:4096] == before[256:]
     assert not any(t.b.sub.panel)
@@ -201,7 +203,9 @@ def check_recall():
     t.key("ESC")
     assert t.loaded(1)
     t.key("F4")
-    t.key("ENTER", 1)
+    t.key("ENTER")
+    t.wait("Recall accepted", lambda: "Recalling edits..." in t.ed.text(), .2)
+    run(t.b, t.ed, .88)
     assert t.b.ram[0x1091:0x109B] == b"ZRASS   1 ", (t.b.lcd.lines(), t.ed.taps)
     assert t.page("Voice Edit") and not any(t.b.sub.panel)
     print("PASS: Recall restores edits after loading another voice")
@@ -209,12 +213,17 @@ def check_recall():
 
 def check_help():
     t = Bench()
-    t.wait("Editor help", lambda: "Enter" in t.ed.text().splitlines()[21])
-    assert "F11 Play" in t.ed.text()
+    t.wait("Editor help", lambda: "Enter load" in t.ed.text().splitlines()[20])
+    rows = t.ed.text().splitlines()
+    assert "unsaved edits" in rows[21] and "F2 Store" in rows[23]
+    assert "F1 Edit" in rows[25] and "F11 Play" in rows[25]
+    t.key("F4")
+    assert "Recall edits? Enter yes / Esc cancel" in t.ed.text()
+    t.key("ESC")
     t.ed.bank_error = True
     t.wait("reject", lambda: "Bank rejected" in t.ed.text())
     t.key("F2")
-    assert "Overwrite slot?" in t.ed.text()
+    assert "Overwrite slot? Enter yes / Esc cancel" in t.ed.text()
     t.key("ESC")
     t.wait("reject after cancel", lambda: "Bank rejected" in t.ed.text())
     t.ed.bank_error = False
@@ -295,7 +304,7 @@ def check_operators():
     t.wait("all on", lambda: t.ram(0x209B) == 0x3F)
     assert bytes(t.b.ram[0x1000:0x109B]) == before, "voice data changed"
     rows = t.ed.text().splitlines()
-    assert "1-6 OP  F4 Graph" in rows[23] and rows[24].endswith("F2 PEG F3 Scale"), rows[23:]
+    assert "1-6 OP F4 Graph F5 Name" in rows[23] and rows[24].endswith("F2 PEG F3 Scale"), rows[23:]
     t.key("2", .3)
     t.key("F2", .6)                             # editing still works after it
     assert "Pitch EG" in t.ed.text().splitlines()[3]

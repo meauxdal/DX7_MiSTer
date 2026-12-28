@@ -77,11 +77,16 @@ Directory:
 |02 BRASS   2  18 PIPES   1  34 ------   |
 |...  (16 rows)                          |
 |16 BASS    2  32 TAKE OFF   48 ------   |
-|F1:Dir/Edit  F2:Store   F3:Cartridge    |
-|F4:Recall    F5:Play    F6:Load .syx    |
+|                                        |
+| Arrows choose    Enter load voice      |
+| Loading replaces unsaved edits.        |
+|                                        |
+| F2 Store to yellow slot   F4 Recall    |
+| F3 Internal / Cartridge                |
+| F1 Edit   Tab Func  F10 Panel  F11 Play|
 ```
 
-Column 3 (33-48) can show the cartridge once it exists. Store/Recall/Play map to the firmware's own STORE / EDIT RECALL / MEMORY buttons; Cassette and Hard Copy have no use here.
+F3 switches the bank shown in columns 1 and 2. Column 3 remains empty.
 
 Edit (rows 2-25):
 
@@ -97,10 +102,18 @@ Edit (rows 2-25):
 |99 [=] 99 [=] Frq  |99 [=] 99 [=]  Frq    |
 |99 [=] 00 [=] 01.00|99 [=] 00 [=] 01.00   |
 |  ... operators 3/4 and 5/6 the same ...  |
-|E21 Rate EG1        (help: button + name) |
+| Arrows -/= val 1-6 OP F4 Graph F5 Name |
+| E21 EG Rate      1 OP1 F2 PEG F3 Scale |
+| F1 Dir    Tab Func  F10 Panel  F11 Play|
 ```
 
-The last row is a help line naming the DX7 button for the parameter under the cursor, like the manual's (E21) labels.
+### Bottom rows (zero-based)
+
+- Directory uses rows 19–24 for the active keyboard map. In Editor, keep the warning next to Enter and separate loading from Store and Recall.
+- Edit reserves rows 19–22 for operators 5 and 6. Row 23 holds the main keys. Row 24 keeps columns 1–23 for the live firmware selection. The remaining columns show the next F2 and F3 views or Panel No/Yes. F4 shows Graph or Nums. T/Y appears beside the width only for Editor envelope graphs.
+- Function lists Editor controller shortcuts on row 19, the return tip on controller pages on row 20 and alternate step keys on row 21. Rows 23–24 show selection and value keys or Panel controls. The setting numbers are DX7 buttons.
+- Row 25 carries navigation and F10/F11. A confirmation, operation in progress or name entry takes priority over bank rejection, which takes priority over navigation. Esc is offered only before confirmation.
+- These inline hints keep the live selection visible without another page or key binding. The README lists alternate keys and joypad controls.
 
 ## Phases
 

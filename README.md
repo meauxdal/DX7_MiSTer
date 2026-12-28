@@ -106,7 +106,9 @@ Press `F6` for internal memory, then press a voice button. For example, `F6` the
 
 ### Editor keys
 
-The **Directory** lists the internal or the cartridge voices. Move the yellow cursor with the arrow keys and press `Enter` to load that voice. Loading a voice replaces any unsaved edits. Moving the cursor does not. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento.
+The bottom row shows how to switch pages or keyboards. The hints above it follow the active keyboard. In Edit, `F2`, `F3` and `F4` name the view you’ll see after pressing the key. For example, `F4 Nums` returns from graphs to numbers. The `E` number on the next line identifies the DX7 edit button selected in the firmware.
+
+The **Directory** lists the internal or the cartridge voices. Move the yellow cursor with the arrow keys and press `Enter` to load that voice. Loading a voice replaces any unsaved edits. Moving the cursor does not. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento. The numbers 2–7 beside these settings are DX7 panel buttons. Use Up and Down to select a setting in Editor.
 
 | Keys | Action |
 | --- | --- |
