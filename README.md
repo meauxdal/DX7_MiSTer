@@ -27,6 +27,8 @@ You need a DX7 RBF, your own MAME `dx7.zip` and a standard Yamaha DX7 32-voice S
 
    Keep the two ROM filenames exactly as shown. The RBF date and bank name are examples.
 
+   The script creates a blank `DX7.nvr`. You can also use the [blank battery memory file](releases/DX7.nvr) from the releases folder. **Never overwrite an existing battery file with a blank copy when updating.**
+
 The script checks the contents of each ZIP entry by MD5, so renamed dumps work. It writes the files to the current directory unless you supply an output folder after `dx7.zip`. If it reports a missing dump or an MD5 mismatch, check your set against these values.
 
 | Output | Firmware | Bytes | MD5 |
@@ -37,9 +39,10 @@ The script checks the contents of each ZIP entry by MD5, so renamed dumps work. 
 ## Get your first sound
 
 1. Launch DX7 from **Devices** and press `F12` to open the MiSTer on-screen display (OSD).
-2. Choose **Load bank** and pick your `.syx` file. It replaces all 32 internal voices at once and restarts the synth. Set **Startup voices** to **Last bank** to load it again at every launch.
-3. Close the OSD. Once the DX7 restarts, voice 01 is already active. Hold `Q` for middle C or play a MIDI note. Try `Q`, `E` and `T` together for a C major chord.
-4. In **Voices**, move with the arrows, then press `Enter` to change sounds. Press `Esc` for the controls on any page.
+2. Choose **Battery memory** and select `/games/DX7/DX7.nvr` once. MiSTer remembers the file. Leave **Startup voices** set to **Battery** to keep your edits between sessions.
+3. If you need a bank, choose **Load bank** and pick your `.syx` file. This replaces all 32 internal voices and restarts the synth. Skip this step if your battery file already has the voices you want.
+4. Close the OSD. After loading a bank, voice 01 is already active. Hold `Q` for middle C or play a MIDI note. Try `Q`, `E` and `T` together for a C major chord.
+5. In **Voices**, move with the arrows, then press `Enter` to change sounds. Press `Esc` for the controls on any page.
 
 **Load bank** copies the voices into internal memory. Storing an edit there leaves the source file untouched. Use **Battery memory** to keep those edits between sessions. A file mounted with **Insert** under **Cartridge** can be written back directly.
 
