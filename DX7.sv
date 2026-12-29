@@ -50,9 +50,9 @@ assign BUTTONS = 0;
 // sub-CPU mask ROM (2 KB); Main_MiSTer sends each at core load with
 // ioctl_index = N << 6. FC2 loads a bank into the internal voices, F1
 // plays a voice file into MIDI in; for both, .syx is a bulk dump and .bin
-// or .rom a raw cartridge dump (told apart by the upper index bits). SC0
-// must come before FC2: MiSTer sends the remembered files in this order,
-// and the last bank has to replace the voices of the battery memory.
+// or .rom a raw cartridge dump (told apart by the upper index bits).
+// FC2 arrives before SC0. The staged bank waits for reset release and
+// the end of the battery restore before copying with Last bank selected.
 //
 // Once a file is mounted its row shows only the file name, so each SC row
 // stays right below the heading that says what it is. The front page has
@@ -62,31 +62,34 @@ assign BUTTONS = 0;
 localparam CONF_STR = {
 	"DX7;UART31250,MIDI31250;",
 	"-,INTERNAL;",
-	"SC0,NVR,Battery memory;",
 	"FC2,SYXBINROM,Load bank;",
-	"O[23],Internal write protect,Off,On;",
+	"SC0,NVR,Battery memory;",
+	"O[23],Write protect,Off,On;",
 	"O[12],Startup voices,Battery,Last bank;",
 	"-,CARTRIDGE;",
-	"SC1,SYXBINROM,Insert;",
+	"SC1,SYXBINROM,Insert cartridge;",
 	"D0O[19],Write protect,On,Off;",
-	"D1O[20],A/B switch,A,B;",
+	"D1O[20],Bank,A,B;",
 	"-;",
 	"O[22],Interface,Editor,DX7 Panel;",
+	"P2,MIDI;",
+	"P2-,PLAYBACK;",
+	"P2F3,MID,Play MIDI file;",
+	"P2R[21],Stop playback;",
+	"P2-;",
+	"P2-,SYSEX;",
+	"P2F1,SYXBINROM,Send SysEx file;",
+	"P2-;",
+	"P2-,INPUT;",
+	"P2O[10],User port MIDI in,Off,On;",
 	"P1,Audio & Video;",
-	"P1-;",
+	"P1-,AUDIO;",
 	"P1O[15:13],Volume boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
 	"P1O[18],Output filter,On,Off;",
 	"P1-;",
+	"P1-,VIDEO;",
 	"P1O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
-	"P1O[16],Video,240p 15kHz,480p 31kHz;",
-	"P1-;",
-	"P1O[11],Test tone,Off,On;",
-	"P2,MIDI;",
-	"P2-;",
-	"P2F3,MID,Play MIDI file;",
-	"P2R[21],Stop playback;",
-	"P2F1,SYXBINROM,Send as MIDI;",
-	"P2O[10],User port MIDI in,Off,On;",
+	"P1O[16],Video mode,240p 15kHz,480p 31kHz;",
 	"-;",
 	"R[0],Reset;",
 	"J1,+1 / Load Voice,-1,Next View,LFO / Pitch EG,-10,+10,Function,Voices / Edit;",
@@ -430,8 +433,6 @@ dx7_main board
 
 ///////////////////////   SOUND   ////////////////////////////////
 
-// The test tone overrides EGS playback with six 440 Hz operators on
-// voice 1, using the current patch's algorithm.
 wire  [6:0] ops_slot;
 wire [11:0] ops_da;
 wire  [3:0] ops_sf, ops_da_voice;
@@ -441,8 +442,6 @@ wire [13:0] egs_f;
 wire [11:0] egs_ec;
 wire        egs_kon;
 wire [15:0] gates;
-wire        test_tone = status[11];
-wire        tone_slot = ops_slot[3:0] == 4'd0;
 
 dx7_egs egs
 (
@@ -456,9 +455,7 @@ dx7_ops ops
 	.clk(clk_sys), .reset(reset), .ce(ce_ops),
 	.we(ops_we), .ds(snd_a[0]), .d(snd_d),
 	.slot(ops_slot),
-	.f(test_tone ? 14'd9419 : egs_f),
-	.ec(test_tone ? (tone_slot ? 12'd3600 : 12'd0) : egs_ec),
-	.kon(!test_tone && egs_kon),
+	.f(egs_f), .ec(egs_ec), .kon(egs_kon),
 	.da(ops_da), .sf(ops_sf), .da_voice(ops_da_voice), .da_stb(ops_da_stb),
 	.sample(), .sample_stb()
 );

@@ -187,9 +187,10 @@ module tb_system;
 		const int  gains [5] = '{35436, 9714, 5199, 1368, 0};   // / 65536
 		int full, peak;
 		real gain, want;
-		status[11] = 1;
+		send_note(8'h90, 69, 100); // hold the single-operator sine through the sweep
 		#5ms;
 		dac_peak(full);
+		if (full <= 0) $fatal(1, "No DAC output from MIDI A4");
 		$display("full level: peak %0.1f", full / 16.0);
 		status[18] = 1;
 		#5ms;
@@ -539,6 +540,7 @@ module tb_system;
 		if (dut.hps_io.status_menumask != 16'd3) $fatal(1, "Cartridge switches not greyed out");
 		status[0] = 1;                       // as MiSTer does at launch
 		reset = 0;
+		send_bank(4104);                     // FC2 precedes the SC0 battery mount
 		fork
 			begin
 				dut.hps_io.files.mount(0, 8192);
@@ -547,7 +549,6 @@ module tb_system;
 		join_none
 		repeat (60) @(negedge clk);
 		if (!dut.nv_busy || !dut.reset) $fatal(1, "CPU not held in reset");
-		send_bank(4104);
 		load_rom(0);
 		load_rom(1);
 		#1ms;
@@ -562,6 +563,12 @@ module tb_system;
 			if (dut.board.ram[i] !== bank[6 + i] ||
 			    dut.nvram.mem[i] !== bank[6 + i])
 				$fatal(1, "Startup bank lost at %0d", i);
+		if ($test$plusargs("bank_only")) begin
+			if (dut.board.ram['h109D] != 4 || dut.board.ram['h1328] != 7)
+				$fatal(1, "Battery settings lost during bank restore");
+			$display("PASS: bank before battery mount preserves settings and restores Last bank");
+			return;
+		end
 		#1900ms;
 		if (dut.board.ram['h109D] != 4 || dut.board.ram['h1328] != 7 ||
 		    dut.board.ram['h1573] != 3 || dut.board.ram['h1091] != bank[6+4*128+118])
@@ -862,13 +869,6 @@ module tb_system;
 		#15ms;
 		check_silence("MIDI Note On at zero velocity");
 
-		status[11] = 1;
-		#5ms;
-		check_pitch("OPS test tone", 440.0);
-		status[11] = 0;
-		#1ms;
-		check_silence("OPS test tone disabled");
-
 		@(negedge clk);
 		send_byte(8'hC0);
 		send_byte(1);
@@ -908,7 +908,7 @@ module tb_system;
 		send_note(8'h80, 50, 64);
 		#15ms;
 		check_silence("Fixed 1000 Hz release");
-		$display("MIDI audio: pitch, release, channel filter, BRASS 1, fixed frequency and test tone passed");
+		$display("MIDI audio: pitch, release, channel filter, BRASS 1 and fixed frequency passed");
 		$finish;
 	end
 
