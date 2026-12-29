@@ -3,7 +3,7 @@
 //
 // tb_pad.sv - joypad to editor: rtl/board/dx7_pad.sv with dx7_editor.sv
 // running rtl/mem/editor.hex on a RAM image without firmware. The keys
-// taken are compared with the expected list, and the Directory's cursor on
+// taken are compared with the expected list, and the Voices cursor on
 // the screen must have followed them. Run by sim/run_pad.sh.
 `timescale 1ns/1ps
 module tb_pad;
@@ -38,6 +38,7 @@ module tb_pad;
 	dx7_pad #(.MS(MS)) pad (.clk(clk), .reset(reset), .joy(joy),
 		.valid(valid), .code(code), .take(take));
 	dx7_editor ed (.clk(clk), .reset(reset), .ce(ce), .dx_a(a), .dx_q(q),
+		.bank_present(1'b1), .bank_loaded(1'b0), .consume(1'b0), .shifted(1'b0),
 		.bank_error(1'b0), .cart_in(1'b0), .cart_a(), .cart_q(8'h00),
 		.vblank(vblank), .rom_ok(1'b1), .led_l(8'hFF), .led_r(8'hFF),
 		.key(key), .key_en(key_en), .sw_inj(sw),
@@ -63,12 +64,11 @@ module tb_pad;
 		end
 		got = {};
 	endtask
-	// Directory cursor: the only number in attribute 1B, or F8 when it is
-	// on the voice that plays (voice 1 here)
+	// The cursor is independent of the loaded marker.
 	task automatic expect_cursor(string what, int voice);
-		scr_a = (3 + voice % 16) * 40 + 1 + voice / 16 * 13;
+		scr_a = (3 + voice % 16) * 40 + 2 + voice / 16 * 20;
 		repeat (4) @(posedge clk);
-		if (at != (voice == 0 ? 8'hF8 : 8'h1B)) begin
+		if (at != 8'h13) begin
 			$display("ERROR %s: voice %0d has attribute %h", what,
 			         voice + 1, at);
 			errors++;

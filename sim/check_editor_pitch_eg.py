@@ -43,7 +43,7 @@ def main():
         button = 28 if row == 4 else 29
         assert board.ram[0x10A3] == button, rows[24]
         assert board.cpu.ram[0x15] == stage, rows[24]
-        assert f"E{button + 1} Pitch EG" in rows[24], rows[24]
+        assert "Pitch EG" in rows[24], rows[24]
         lcd = " ".join(board.lcd.lines()[1].split())
         assert f"EG {('RATE' if row == 4 else 'LEVEL')} {stage + 1}" in lcd, lcd
         for r, offset in ((4, 126), (5, 130)):

@@ -4,11 +4,11 @@
 module dx7_play_keys (
 	input logic clk, reset, en,
 	input logic [10:0] ps2_key,
-	input logic [4:0] program_no,
-	input logic need_int,
+	input logic naming,
+	output logic consume, shifted, sustain,
+	output logic [24:0] pressed,
 	output logic signed [2:0] octave,
-	output logic [60:0] brk, mk,
-	output logic [47:0] sw
+	output logic [60:0] brk, mk
 );
 	logic [4:0] kb_id;
 	always_comb begin
@@ -56,57 +56,70 @@ module dx7_play_keys (
 		end
 	end
 
-	// Each switch press and release lasts 40 ms. Return to internal
-	// memory first if the panel was left in Edit or Function.
-	typedef enum logic [2:0] {IDLE, INT_KEY, GAP, NUMBER, RELEASE_KEY} phase_t;
-	phase_t phase;
-	logic [20:0] timer;
-	logic [4:0] target;
+	// Remember physical makes even through Name and Panel. A typematic
+	// repeat must never change a key's role, octave or Shift ownership.
 	logic toggle;
+	logic [1:0] shift;
+	logic [25:0] physical;
+	logic [2:0] controls;
+	logic [3:0] other;
+	wire [7:0] code = ps2_key[7:0];
+	wire make = ps2_key[9];
+	wire note = kb_id < 26;
+	wire op_note = kb_id == 14 || kb_id == 16 || kb_id == 19 || kb_id == 21;
+	wire [1:0] ctl = code == 'h29 ? 0 : code == 'h54 ? 1 : 2;
+	wire [1:0] extra = code == 'h16 ? 0 : code == 'h25 ? 1 : code == 'h0B ? 2 : 3;
+	assign shifted = |shift;
+	wire [25:0] keys = held[0] | held[1] | held[2] | held[3];
+	assign pressed = {keys[25:14], |keys[13:12], keys[11:0]};
 	always_comb begin
-		sw = 0;
-		if (phase == INT_KEY) sw[37] = 1;
-		if (phase == NUMBER) sw[{1'b0,target}] = 1;
+		consume = 0;
+		if (!ps2_key[8] && !naming) begin
+			if (note) consume = !op_note || !shifted || physical[kb_id];
+			else case (code)
+				'h16, 'h25: consume = !shifted || other[extra];
+				'h0B, 'h83: consume = other[extra];
+				'h12, 'h59, 'h29, 'h54, 'h5B: consume = 1;
+				default: ;
+			endcase
+		end
 	end
 
 	always_ff @(posedge clk) begin
 		toggle <= ps2_key[10];
-		if (reset || !en) begin
-			for (int i = 0; i < 4; i++) held[i] <= 0;
+		if (reset) begin
+			physical <= 0;
+			controls <= 0;
+			other <= 0;
+			shift <= 0;
 			octave <= 0;
-			phase <= IDLE;
-			timer <= 0;
-		end else begin
-			if (phase != IDLE) begin
-				if (timer == 1999999) begin
-					timer <= 0;
-					case (phase)
-						INT_KEY: phase <= GAP;
-						GAP: phase <= NUMBER;
-						NUMBER: phase <= RELEASE_KEY;
-						default: phase <= IDLE;
-					endcase
-				end else timer <= timer + 1'b1;
-			end
-			if (toggle != ps2_key[10]) begin
-				if (kb_id < 26) begin
-					if (!ps2_key[9]) begin
-						for (int i = 0; i < 4; i++) held[i][kb_id] <= 0;
-					end else if (!(held[0][kb_id] || held[1][kb_id] ||
-					               held[2][kb_id] || held[3][kb_id]))
-						held[octave[1:0] + 2'd1][kb_id] <= 1;
-				end else if (ps2_key[9] && ps2_key[8]) begin
-					case (ps2_key[7:0])
-						8'h75: if (octave < 2) octave <= octave + 3'sd1;
-						8'h72: if (octave > -1) octave <= octave - 3'sd1;
-						8'h6B, 8'h74: if (phase == IDLE) begin
-							target <= ps2_key[7:0] == 8'h74 ? program_no + 5'd1 : program_no - 5'd1;
-							phase <= need_int ? INT_KEY : NUMBER;
-						end
+		end
+		if (reset || !en || naming) begin
+			for (int i = 0; i < 4; i++) held[i] <= 0;
+			sustain <= 0;
+		end
+		if (!reset && toggle != ps2_key[10] && !ps2_key[8]) begin
+			if (note) begin
+				physical[kb_id] <= make;
+				if (!make) begin
+					for (int i = 0; i < 4; i++) held[i][kb_id] <= 0;
+				end else if (en && !naming && !physical[kb_id] && !(op_note && shifted))
+					held[octave[1:0] + 2'd1][kb_id] <= 1;
+			end else case (code)
+				'h12, 'h59: shift[code == 'h59] <= make;
+				'h16, 'h25, 'h0B, 'h83: other[extra] <= make;
+				'h29, 'h54, 'h5B: begin
+					controls[ctl] <= make;
+					if (en && !naming && !controls[ctl] && make) case (ctl)
+						0: sustain <= 1;
+						1: if (octave > -1) octave <= octave - 3'sd1;
+						2: if (octave < 2) octave <= octave + 3'sd1;
 						default: ;
 					endcase
+					if (!make && ctl == 0) sustain <= 0;
 				end
-			end
+				default: ;
+			endcase
 		end
 	end
 endmodule

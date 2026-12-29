@@ -125,7 +125,7 @@ module tb_system;
 		repeat (4) @(negedge clk);
 		if (dut.bank_error) $fatal(1, "Stale rejection after valid import");
 		if (!dut.bank_busy) $fatal(1, "%s was rejected", what);
-		repeat (4100) begin
+		repeat (4110) begin
 			@(negedge clk);
 			if (!dut.reset) $fatal(1, "%s: CPU not held in reset", what);
 		end
@@ -402,66 +402,67 @@ module tb_system;
 	task automatic check_play();
 		status[17] = 1;
 		#20ms;
-		if (dut.program_no != 0 || dut.play_display.algorithm != 31)
-			$fatal(1, "Play screen did not read the current voice");
-		play_key(10'h235); // Y = A4
-		#20ms;
-		check_pitch("Play Y", 440.0);
-		play_key(10'h375); // up
-		play_key(10'h175);
-		play_key(10'h235); // autorepeat must not retrigger
-		play_key(10'h035);
-		#25ms;
-		check_silence("release after octave change");
+		if (!dut.kbd_ed || (|dut.velocity) || dut.board.locks != 2 || !dut.board.sys_info)
+			$fatal(1, "Editor defaults");
+		status[23] = 1;
+		#1us;
+		if (dut.board.locks != 3) $fatal(1, "OSD protect");
+		status[23] = 0;
 		play_key(10'h235);
 		#20ms;
-		check_pitch("Play Y up one octave", 880.0);
-		status[17] = 0;
-		#25ms;
-		check_silence("leaving Play");
+		check_pitch("Editor Y", 440.0);
+		if (!(|dut.velocity)) $fatal(1, "No local velocity");
+		play_key(10'h25B);
+		play_key(10'h25B);
+		play_key(10'h05B);
+		play_key(10'h235);
+		play_key(10'h276);
+		play_key(10'h276);
+		play_key(10'h076);
+		#50ms;
+		if (!dut.piano || dut.octave != 1 || !dut.pressed[21]) $fatal(1, "Card/octave");
 		play_key(10'h035);
-		play_key(10'h203); // Panel F5 = EDIT
-		#50ms;
-		play_key(10'h003);
-		#50ms;
-		if (dut.board.ram['h10A1] != 1) $fatal(1, "Panel EDIT failed");
-		status[17] = 1;
-		status[16] = 1;
+		#25ms;
+		check_silence("release on card");
+		play_key(10'h235);
 		#20ms;
-		play_key(10'h374); // right
-		play_key(10'h174);
-		#200ms;
-		if (dut.program_no != 1 || dut.board.ram['h1091] != "B")
-			$fatal(1, "Right did not select BRASS 1, program %d", dut.program_no);
-		capture_play("sim/out/midi/play.ppm");
-		play_key(10'h276);
-		play_key(10'h276); // repeat
-		if (!dut.play_card) $fatal(1, "Esc did not open Play controls");
-		play_key(10'h076);
-		capture_play("sim/out/midi/play-help.ppm");
+		check_pitch("Editor Y octave", 880.0);
+		play_key(10'h035);
 		play_key(10'h276);
 		play_key(10'h076);
-		if (dut.play_card || dut.program_no != 1) $fatal(1, "Esc return changed voice");
-		play_key(10'h36B); // left
-		play_key(10'h16B);
-		#120ms;
-		if (dut.program_no != 0) $fatal(1, "Left did not return to voice 1");
-		send_note(8'h90, 69, 100);
-		#10ms;
-		check_pitch("MIDI in Play", 440.0);
-		send_note(8'h80, 69, 64);
+		#50ms;
+		if (dut.piano) $fatal(1, "Esc return");
+		send_note(8'h90,69,101);
+		#15ms;
+		play_key(10'h229);
+		#30ms;
+		if (!dut.sustain || dut.velocity != 101) $fatal(1, "Space or MIDI velocity %d", dut.velocity);
+		send_note(8'hB0,64,127);
+		send_note(8'h90,69,0);
 		#20ms;
-		check_silence("MIDI release in Play");
-		// F11 changes the Interface option and nothing else
-		play_key(10'h278);
-		play_key(10'h078);
-		if (dut.play || status != 128'h10000)
-			$fatal(1, "F11 did not leave Play, status %h", status);
-		play_key(10'h278);
-		play_key(10'h078);
-		if (!dut.play || status != 128'h30000)
-			$fatal(1, "F11 did not return to Play, status %h", status);
-		$display("PASS: Play keyboard, octave, release, F11, mode switch and voice selection");
+		play_key(10'h029);
+		#30ms;
+		if (!dut.sustain || !(|dut.gates) || dut.velocity != 101) $fatal(1, "MIDI pedal lost");
+		play_key(10'h229);
+		#30ms;
+		send_note(8'hB0,64,0);
+		#15ms;
+		if (!dut.sustain || !(|dut.gates)) $fatal(1, "Space lost");
+		play_key(10'h029);
+		#40ms;
+		if (dut.sustain || (|dut.gates)) $fatal(1, "Pedal stuck");
+		play_key(10'h235);
+		#20ms;
+		status[22] = 1;
+		#30ms;
+		check_silence("Panel releases notes");
+		play_key(10'h035);
+		tap(9'h006);
+		tap(9'h055);
+		if (!dut.board.locks[0]) $fatal(1, "Panel protect");
+		tap(9'h04E);
+		if (dut.board.locks[0]) $fatal(1, "Panel unprotect");
+		$display("PASS: Editor keyboard, velocity, both sustain orders, Panel and protection");
 	endtask
 
 	task automatic tap(input logic [8:0] key);
@@ -524,6 +525,8 @@ module tb_system;
 		    dut.board.ram['h1573] != 3 || dut.board.ram['h1091] != bank[6+4*128+118])
 			$fatal(1, "Battery memory not used: voice %0d, bend %0d, channel %0d",
 				dut.board.ram['h109D], dut.board.ram['h1328], dut.board.ram['h1573]);
+		if (!dut.cart_prot || dut.board.locks != 2 || !dut.board.sys_info) $fatal(1, "Default locks/SysEx");
+		status[22] = 1;
 		tap(9'h083);                         // F7 = MEMORY SELECT CARTRIDGE
 		tap(9'h01E);                         // 2
 		if (dut.board.ram['h10AF] == 0 || dut.board.ram['h109D] != 1 ||
@@ -532,8 +535,8 @@ module tb_system;
 		// Store it as cartridge voice 3: protected first, then not
 		if (!dut.cart_prot) $fatal(1, "Not protected");
 		status[19] = 1;
-		tap(9'h004);                         // F3, then NO: firmware's protection
-		tap(9'h04E);
+		#1us;
+		if (dut.cart_prot || dut.board.locks != 0) $fatal(1, "OSD cartridge unlock failed");
 		tap(9'h083);
 		tap(9'h01E);
 		play_key(10'h205);                   // hold F1 = STORE
@@ -677,10 +680,37 @@ module tb_system;
 		for (int i = 118; i < 128; i++) dut.board.ram[i] = " ";
 		dut.board.ram[118] = "A";
 		dut.board.ram[119] = "4";
+		if ($test$plusargs("picked_bank"))
+			for (int i = 0; i < 128; i++) dut.board.ram[128+i] = dut.board.ram[i];
 		#1750ms;
 	if (dut.ops.areg[0] != 8'hF8 || !dut.midi_rx)
 		$fatal(1, "Firmware did not activate the test patch or MIDI RX is low");
 		$display("Firmware booted with the test patch");
+		if ($test$plusargs("picked_bank")) begin
+			// Start on slot 02 of a different bank. No keyboard input.
+			send_byte(8'hC0);
+			send_byte(1);
+			#50ms;
+			if (dut.board.ram['h109D] != 1 || dut.ops.areg[0] != 8'hF8)
+				$fatal(1, "Program change failed");
+			send_bank(4103);
+			#1ms;
+			if (!dut.bank_error || dut.board.ram['h109D] != 1) $fatal(1, "Rejected bank changed selection");
+			send_bank(4104);
+			expect_import("Manual import", 0);
+			#1800ms;
+			if (dut.board.ram['h109D] != 0 || dut.board.ram['h10AF] != 0 || dut.ops.areg[0] != 8'hAF)
+				$fatal(1, "Slot 01 not active");
+			for (int i = 0; i < 10; i++)
+				if (dut.board.ram['h1091+i] != bank[124+i]) $fatal(1, "Wrong edit buffer");
+			if (dut.editor.atr[120] != 8'h33 || dut.editor.atr[122] != 8'h13)
+				$fatal(1, "Missing loaded marker or cursor");
+			send_note(8'h90, 60, 101);
+			#40ms;
+			if (!(|dut.egs.gate) || audio_l == 0 || dut.velocity != 101) $fatal(1, "First MIDI note silent");
+			$display("PASS: first MIDI note uses new internal slot 01");
+			$finish;
+		end
 		if ($test$plusargs("midi_file")) begin
 			check_midi_file();
 			$finish;
@@ -753,7 +783,7 @@ module tb_system;
 			#40ms;
 			send_note(8'h90, 69, 100);
 			#50ms;
-			if (dut.program_no != 1 || dut.egs.gate == 0 || dut.egs.pitch_mod != 0)
+			if (dut.board.ram['h109D] != 1 || dut.egs.gate == 0 || dut.egs.pitch_mod != 0)
 				$fatal(1, "Expected BRASS 2 with no automatic vibrato");
 			send_note(8'hB0, 1, 127);
 			#20ms;

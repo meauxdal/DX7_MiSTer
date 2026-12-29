@@ -64,14 +64,14 @@ localparam CONF_STR = {
 	"-,INTERNAL;",
 	"SC0,NVR,Battery memory;",
 	"FC2,SYXBINROM,Load bank;",
+	"O[23],Internal write protect,Off,On;",
 	"O[12],Startup voices,Battery,Last bank;",
-	"-;",
 	"-,CARTRIDGE;",
 	"SC1,SYXBINROM,Insert;",
 	"D0O[19],Write protect,On,Off;",
 	"D1O[20],A/B switch,A,B;",
 	"-;",
-	"O[17],Interface,Panel and Editor,Play;",
+	"O[22],Interface,Editor,DX7 Panel;",
 	"P1,Audio & Video;",
 	"P1-;",
 	"P1O[15:13],Volume boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
@@ -89,7 +89,7 @@ localparam CONF_STR = {
 	"P2O[10],User port MIDI in,Off,On;",
 	"-;",
 	"R[0],Reset;",
-	"J1,+1 / Load Voice,-1,Next View,LFO / Pitch EG,-10,+10,Function,Directory / Edit;",
+	"J1,+1 / Load Voice,-1,Next View,LFO / Pitch EG,-10,+10,Function,Voices / Edit;",
 	"jn,A,B,X,Y,L,R,Select,Start;",
 	"v,0;",
 	"V,v",`BUILD_DATE
@@ -99,7 +99,7 @@ wire         clk_sys;   // 50 MHz
 wire         forced_scandoubler;
 wire   [1:0] buttons;
 wire [127:0] status;
-reg          play_swap = 0;
+
 wire         cart_wp, cart_ab;
 wire  [10:0] ps2_key;
 wire  [31:0] joystick_0;
@@ -134,8 +134,8 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2)) hps_io
 	.forced_scandoubler(forced_scandoubler),
 	.buttons(buttons),
 	.status(status),
-	.status_in({status[127:18], ~status[17], status[16:0]}),
-	.status_set(play_swap),
+	.status_in(status),
+	.status_set(1'b0),
 	.status_menumask({14'd0, ~cart_ab, ~cart_wp}),
 	.ps2_key(ps2_key),
 	.joystick_0(joystick_0),
@@ -281,7 +281,7 @@ dx7_cart cart
 );
 
 wire bank_busy, bank_we, bank_rejected;
-wire [11:0] bank_addr;
+wire [12:0] bank_addr;
 wire [7:0] bank_data;
 
 // A bank picked in the OSD goes in at once. MiSTer also sends the last one
@@ -349,45 +349,23 @@ syx_stream syx
 ///////////////////////   PANEL   ////////////////////////////////
 
 wire [47:0] sw_kbd, sw_ed;
-wire play = status[17];
-wire card_open, slider_wr;
-wire [7:0] slider_data;
-reg play_card = 0, esc_down = 0;
-wire [47:0] sw_play;
-wire [47:0] sw = play ? sw_play : sw_kbd | sw_ed;
+// Bit 17 belonged to standalone Play. Old settings default to Editor.
+wire kbd_ed = !status[22];
+wire card_open, slider_wr, naming, consume, shifted, space, voices, piano;
+wire [7:0] slider_data, slider;
+wire [47:0] sw = sw_kbd | sw_ed;
 wire [60:0] key_brk, key_mk;
+wire [24:0] pressed;
 wire signed [2:0] octave;
-wire [4:0] program_no;
-wire need_int;
 dx7_play_keys play_keys (
-	.clk(clk_sys), .reset(reset), .en(play && sub_ok && rom_ok),
-	.ps2_key(ps2_key), .program_no(program_no), .need_int(need_int),
-	.octave(octave), .brk(key_brk), .mk(key_mk), .sw(sw_play)
+	.clk(clk_sys), .reset(reset), .en(kbd_ed && sub_ok && rom_ok),
+	.ps2_key(ps2_key), .naming(naming), .consume(consume), .shifted(shifted),
+	.octave(octave), .brk(key_brk), .mk(key_mk), .pressed(pressed), .sustain(space)
 );
-wire  [7:0] slider;
-
-// F10 hands the PC keyboard to the on-screen editor and back. F11 swaps
-// Play with Panel and Editor by changing the OSD's Interface option, so
-// the OSD always shows the one in use.
-reg kbd_ed = 0;
-reg ps2_t;
-always @(posedge clk_sys) begin
-	ps2_t <= ps2_key[10];
-	if (reset || !play) begin
-		play_card <= 0;
-		esc_down <= 0;
-	end else if (ps2_t != ps2_key[10] && ps2_key[8:0] == 9'h076) begin
-		esc_down <= ps2_key[9];
-		if (ps2_key[9] && !esc_down) play_card <= ~play_card;
-	end
-	play_swap <= ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h278;
-	if (!play && ps2_t != ps2_key[10] && ps2_key[9:0] == 10'h209)
-		kbd_ed <= ~kbd_ed;
-end
 
 dx7_panel_kbd panel
 (
-	.clk(clk_sys), .reset(reset), .ps2_key(ps2_key), .en(!play && !kbd_ed && !card_open),
+	.clk(clk_sys), .reset(reset), .ps2_key(ps2_key), .en(!kbd_ed && !card_open),
 	.slider_wr(slider_wr), .slider_data(slider_data),
 	.sw(sw_kbd), .slider(slider)
 );
@@ -410,13 +388,15 @@ wire [7:0] lcd_dd_q, led_l, led_r;
 wire [5:0] lcd_cg_a;
 wire [4:0] lcd_cg_q;
 wire [12:0] ed_a;                      // editor's RAM read port
-wire [12:0] play_a;
+
 wire  [7:0] ed_q;
 wire       lcd_on, lcd_cursor, lcd_blink;
 wire       egs_we, ops_we;
 wire [2:0] volume;                     // $280A latch, bit-reversed step
 wire [7:0] snd_a, snd_d;
 
+wire [6:0] velocity;
+wire sustain;
 dx7_main board
 (
 	.clk(clk_sys), .reset(reset), .sub_ok(sub_ok),
@@ -424,7 +404,7 @@ dx7_main board
 
 	.rom_we(boot_wr), .rom_sel(ioctl_index[6]),
 	.rom_a(ioctl_addr[13:0]), .rom_d(ioctl_dout),
-	.ld_we(nv_we | bank_we), .ld_a(nv_we ? nv_a : {1'b0, bank_addr}),
+	.ld_we(nv_we | bank_we), .ld_a(nv_we ? nv_a : bank_addr),
 	.ld_d(nv_we ? nv_d : bank_data),
 	.ram_we(ram_we), .ram_changed(ram_changed), .ram_wa(ram_wa),
 	.ram_wd(ram_wd),
@@ -432,7 +412,8 @@ dx7_main board
 	.cart_we(cart_we), .cart_d(cart_d), .cart_q(cart_q),
 
 	.kbd_brk(key_brk), .kbd_mk(key_mk), .sw(sw), .adc(adc),
-	.pedal_n(2'b11),
+	.protect({~status[19],status[23]}), .velocity(velocity), .sustain(sustain),
+	.pedal_n({1'b1, ~space}),
 
 	.midi_in(midi_rx), .midi_out(midi_tx), .midi_rx_full(midi_rx_full),
 
@@ -441,7 +422,7 @@ dx7_main board
 	.lcd_on(lcd_on), .lcd_cursor(lcd_cursor), .lcd_blink(lcd_blink),
 	.lcd_cursor_idx(lcd_cursor_idx),
 	.led_r(led_r), .led_l(led_l),
-	.ed_a(play ? play_a : ed_a), .ed_q(ed_q),
+	.ed_a(ed_a), .ed_q(ed_q),
 
 	.egs_we(egs_we), .ops_we(ops_we), .snd_a(snd_a), .snd_d(snd_d), .volume(volume),
 	.dbg_pc()
@@ -524,7 +505,7 @@ end
 
 reg [4:0] ed_reset_cnt = 5'd31;
 always @(posedge clk_sys)
-	if (RESET | status[0] | buttons[1] | play) ed_reset_cnt <= 5'd31;
+	if (RESET | status[0] | buttons[1] | bank_busy | nv_busy) ed_reset_cnt <= 5'd31;
 	else if (ed_reset_cnt) ed_reset_cnt <= ed_reset_cnt - 5'd1;
 
 wire  [7:0] scr_ch, scr_at;
@@ -534,11 +515,23 @@ wire [12:0] bmp_a;
 wire  [5:0] bmp_q;
 wire        vblank;
 // Keep the message visible for four seconds after the file picker closes.
+// The seed is empty. Restored memory and firmware writes (including
+// MIDI dumps) count too. A cartridge is handled independently.
+reg bank_present = 0;
+reg [7:0] load_frames = 0;
 reg [7:0] error_frames = 0;
 reg prev_blank;
 wire bank_error = |error_frames;
 always @(posedge clk_sys) begin
 	prev_blank <= vblank;
+	if (nv_we && nv_a == 0) bank_present <= |nv_d;
+	else if (ram_we && !ram_wa[12] && |ram_wd) bank_present <= 1;
+	if (bank_we && bank_addr == 13'h10AF) begin
+		bank_present <= 1;
+		load_frames <= 240;
+	end else if (bank_rejected || RESET) load_frames <= 0;
+	else if (|load_frames && vblank && !prev_blank && !OSD_STATUS)
+		load_frames <= load_frames - 1'b1;
 	if (bank_rejected) error_frames <= 8'd240;
 	else if (bank_busy || RESET) error_frames <= 0;
 	else if (bank_error && vblank && !prev_blank && !OSD_STATUS)
@@ -560,6 +553,8 @@ dx7_editor editor
 	.dx_a(ed_a), .dx_q(ed_q),
 	.cart_in(cart_in), .cart_a(ed_cart_a), .cart_q(ed_cart_q),
 	.bank_error(bank_error), .vblank(vblank), .rom_ok(rom_ok), .led_l(led_l), .led_r(led_r),
+	.consume(consume), .shifted(shifted), .naming(naming), .voices(voices), .piano(piano),
+	.bank_present(bank_present), .bank_loaded(|load_frames),
 	.key(ps2_key), .key_en(kbd_ed), .sw_inj(sw_ed), .card_open(card_open),
 	.slider(slider), .slider_wr(slider_wr), .slider_data(slider_data),
 	.pad_valid(pad_valid), .pad_code(pad_code), .pad_take(pad_take),
@@ -572,16 +567,19 @@ dx7_editor editor
 wire ce_pix, hs, vs, de;
 wire [7:0] r, g, b;
 wire [9:0] x, y;
-wire [23:0] play_rgb;
+wire overlay;
+wire [23:0] monitor_rgb;
 dx7_play_display play_display (
 	.clk(clk_sys), .ce(ce_pix), .x(x), .y(y), .gate(gates),
-	.bank_error(bank_error), .midi_act(LED_USER), .rom_ok(rom_ok && sub_ok), .octave(octave),
-	.addr(play_a), .q(ed_q), .cur_prog(program_no), .need_int(need_int),
-	.card(play_card), .rgb(play_rgb)
+	.voices(voices), .piano(piano), .midi_act(LED_USER), .octave(octave),
+	.pressed(pressed), .sustain(sustain), .velocity(velocity),
+	.ram_we(ram_we), .ram_a(ram_wa), .ram_d(ram_wd),
+	.overlay(overlay), .rgb(monitor_rgb)
 );
 
 dx7_video video
 (
+	.piano(piano),
 	.clk(clk_sys), .ce_pix(ce_pix), .hs(hs), .vs(vs), .de(de),
 	.x(x), .y(y),
 	.r(r), .g(g), .b(b), .vblank(vblank),
@@ -601,7 +599,7 @@ assign CE_PIXEL  = ce_pix;
 assign VGA_DE    = de;
 assign VGA_HS    = hs;
 assign VGA_VS    = vs;
-assign {VGA_R, VGA_G, VGA_B} = play && de ? play_rgb : {r, g, b};
+assign {VGA_R, VGA_G, VGA_B} = overlay ? monitor_rgb : {r, g, b};
 
 // LED: MIDI in activity
 reg [21:0] led_t;

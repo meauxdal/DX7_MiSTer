@@ -21,7 +21,7 @@ def main():
     t.wait("internal", lambda: "Internal" in t.ed.text())
     t.key("DOWN")
     t.cursor(1)
-    assert t.page("Directory") and not t.ed.taps
+    assert t.page("Voices") and not t.ed.taps
     t.key("PADA")
     t.wait("A loads voice 2", lambda: t.loaded(1))
     t.key("F1")

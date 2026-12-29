@@ -38,10 +38,12 @@ The script checks the contents of each ZIP entry by MD5, so renamed dumps work. 
 
 1. Launch DX7 from **Devices** and press `F12` to open the MiSTer on-screen display (OSD).
 2. Choose **Load bank** and pick your `.syx` file. It replaces all 32 internal voices at once and restarts the synth. Set **Startup voices** to **Last bank** to load it again at every launch.
-3. Set **Interface → Play**. Choose **Save Settings** to start with this bank and interface next time.
-4. Close the OSD. Press **Right** to select a voice, then hold `Q` for middle C. Try `Q`, `E` and `T` together for a C major chord. No MIDI equipment is needed.
+3. Close the OSD. Once the DX7 restarts, voice 01 is already active. Hold `Q` for middle C or play a MIDI note. Try `Q`, `E` and `T` together for a C major chord.
+4. In **Voices**, move with the arrows, then press `Enter` to change sounds. Press `Esc` for the controls on any page.
 
-**Load bank** takes a complete 4,104-byte DX7 bank with a valid checksum, a raw 4,096-byte cartridge dump (`.bin` or `.rom`), or an 8,192-byte dump of a two-bank cartridge, of which it uses bank A. If the file is invalid, the screen shows **Bank rejected - voices unchanged** for about four seconds. This also applies to an invalid startup file when **Last bank** is selected. Loading ignores the DX7's memory protection and SysEx receive settings.
+**Load bank** copies the voices into internal memory. Storing an edit there leaves the source file untouched. Use **Battery memory** to keep those edits between sessions. A file mounted with **Insert** under **Cartridge** can be written back directly.
+
+**Load bank** takes a complete 4,104-byte DX7 bank with a valid checksum, a raw 4,096-byte cartridge dump (`.bin` or `.rom`), or an 8,192-byte dump of a two-bank cartridge, of which it uses bank A. If the file is invalid, the screen shows **Bank rejected** for about four seconds and keeps the previous voices. This also applies to an invalid startup file when **Last bank** is selected. Loading ignores the DX7's memory protection and SysEx receive settings.
 
 **Startup voices** decides what the internal voices are after a launch. **Battery**, the default, keeps the ones in the battery memory file (see below). **Last bank** loads the bank you picked last. MiSTer remembers that file by itself, but its row in the OSD doesn't show the name. Changing Startup voices takes effect at the next launch, after **Save Settings**.
 
@@ -49,7 +51,7 @@ The script checks the contents of each ZIP entry by MD5, so renamed dumps work. 
 
 A DX7 keeps its memory in battery-backed RAM. Here a file does that job. In the OSD, choose **Battery memory** and pick `DX7.nvr` once. MiSTer remembers it.
 
-From then on the core saves by itself: the 32 internal voices and the Function settings one second after a change, and the current voice, including unsaved edits, within ten seconds. Opening the OSD saves at once, so do that if you want to switch off right after a change. Memory protection is on again after every start, as on a DX7.
+From then on the core saves by itself: the 32 internal voices and the Function settings one second after a change, and the current voice, including unsaved edits, within ten seconds. Opening the OSD saves at once, so do that if you want to switch off right after a change. **Internal write protect** defaults to **Off** and **MIDI SYS INFO** to **AVAIL**. The cartridge file switch defaults to **On** (protected). You can temporarily change Yamaha’s own locks and SYS INFO in Panel. Resetting the synth or changing either protection switch in the OSD restores the OSD settings and enables SYS INFO. Panel cannot override a protected or read-only cartridge file.
 
 Picking an empty file saves the current memory into it. Picking a used one replaces the current memory and restarts the synth. Any file of 8,192 zero bytes with the extension `.nvr` works, so you can keep several.
 
@@ -59,32 +61,28 @@ If **Startup voices** is **Last bank**, that bank replaces the saved voices at e
 
 Under **CARTRIDGE** in the OSD, choose **Insert** and pick a 32-voice `.syx` bank, a raw 4,096-byte `.bin` or `.rom` dump, or an 8,192-byte dump of a two-bank ROM cartridge. MiSTer remembers it, and the row shows the file name from then on. To take the cartridge out, open that row and press `Backspace` in the file list.
 
-- **Play it:** in Panel press `F7` and then a voice button. In Editor press `F3` in the Directory to see the cartridge's voices and `Enter` to load one.
+- **Play it:** in Panel press `F7` and then a voice button. In Editor press `F3` in Voices to see the cartridge's voices and `Enter` to load one.
 - **A/B switch** is the bank switch of a two-bank cartridge. It is greyed out for the others.
-- **Write protect** is the protect switch of a RAM cartridge, **On** by default. Turn it **Off** to let the DX7 write to the file. It is greyed out without a cartridge and for a read-only file. The firmware has its own protection too: in Panel press `F3`, then `-`.
-- **Store a voice:** with both protections off, press `F7`, then hold `F1` and press a voice button.
+- **Write protect** is the protect switch of a RAM cartridge, **On** by default. Turn it **Off** to let the DX7 write to the file. It is greyed out without a cartridge and for a read-only file. Switching this setting also updates the firmware’s cartridge protection.
+- **Store a voice:** with protection off, use Store in Voices or, in Panel, press `F7`, then hold `F1` and press a voice button.
 - **All 32 voices:** press `F8` for Function, then `U` to save the internal voices to the cartridge or `I` to load them from it, and answer the questions with `=`. Loading needs **Memory Protect Internal** off (`F2`, then `-`). `E` formats a cartridge.
 
 What the DX7 writes goes into the file a second later. A `.syx` file stays a valid bulk dump. **Work on a copy** if you want to keep the original.
 
-## Play mode
+## Playing in Editor
 
-**Interface → Play** turns the PC keyboard into a two-octave musical keyboard. `F11` switches between Play and Panel and Editor without opening the OSD. Press `Esc` for the Play reference card and `Esc` again to return. You can keep playing with the card open. The screen lists all 32 internal voices and highlights the current sound. Each `#` marks an active note gate. MIDI remains active, so you can also browse sounds with the arrow keys while playing a MIDI keyboard.
+**Editor** is the default, including when upgrading from an older Interface setting. To use the original DX7 switches, choose **Interface → DX7 Panel** in the OSD. The header shows which keyboard is active. F10 and F11 no longer switch interfaces.
 
 | Keys | Action |
 | --- | --- |
-| Left / Right | Previous / next internal voice, wrapping at 1 and 32 |
-| Up / Down | Shift the keyboard one octave, from −1 to +2 |
-| `Z S X D C V G B H N J M ,` | Lower octave, starting at MIDI note 48 by default |
-| `Q 2 W 3 E R 5 T 6 Y 7 U I` | Upper octave, starting at middle C by default |
+| `Z S X D C V G B H N J M ,` | Lower octave, starting at MIDI note 48 |
+| `Q 2 W 3 E R 5 T 6 Y 7 U I` | Upper octave, starting at middle C |
+| `[` / `]` | Down / up an octave (−1 through +2), for new notes |
+| Hold `Space` | Sustain, independent of the MIDI pedal |
 
-The two rows overlap at middle C (`,` and `Q`). Octave changes affect new notes. Switching interfaces releases held PC notes and resets the octave. **Changing voices can discard unsaved edits.**
+Comma and Q share middle C at octave +0. Keep playing across Voices, Edit, Function, their controls cards and Store/Recall confirmations. Press `Esc` again to close a card. Name entry and Panel release the musical PC keys and leave MIDI active.
 
-Below the voices, **PB** shows pitch bend (064 at center), **MW** mod wheel (CC1), **FC** foot controller (CC4), **BC** breath (CC2) and **AT** channel aftertouch. These show the firmware input values from 000 to 127 even when a controller has no audible assignment. Sustain (CC64) has a separate on/off indicator.
-
-## Panel and Editor
-
-Choose **Interface → Panel and Editor** (the default) in the OSD, or press `F11` to switch between it and Play. Press `F10` to switch between the two key layouts. Check the **Panel** or **Editor** label at the top of the screen before using the function keys. Press `Esc` to turn the screen over for the active keyboard’s reference card. Press `Esc` again to return. MIDI stays live. In both layouts the PC keyboard controls the synth and you can play notes over MIDI.
+The monitor below Voices follows the playing sound. The amber lights show the 16 gates. **Vel** holds the last nonzero strike velocity until the synth resets. The bars show modulation, foot, breath, channel pressure and pitch bend, even with no audible assignment. The MIDI lamp indicates input activity.
 
 ### Panel keys
 
@@ -106,35 +104,33 @@ Press `F6` for internal memory, then press a voice button. For example, `F6` the
 
 ### Editor keys
 
-Directory, Edit and Function each have an `Esc` card. In Edit, the `E` number above the navigation keys identifies the DX7 button selected in the firmware.
-
-The **Directory** lists the internal or the cartridge voices. Move the yellow cursor with the arrow keys and press `Enter` to load that voice. Loading a voice replaces any unsaved edits. Moving the cursor does not. **Edit** changes the current sound. **Function** changes global settings such as Poly/Mono, pitch bend and portamento. The numbers 2–7 beside these settings are DX7 panel buttons. Use Up and Down to select a setting in Editor.
+**Voices** shows 32 slots. The amber bar follows the cursor and the separate marker stays beside the loaded voice. Browsing leaves edits intact. **Loading another voice can discard unsaved edits.** Edit changes the current sound. Function changes global settings.
 
 | Keys | Action |
 | --- | --- |
-| `F1` | Switch between Directory and Edit |
+| `F1` | Switch between Voices and Edit |
 | `F2` in Edit | Switch between LFO and pitch envelope (Pitch EG), which is a graph too after `F4` |
 | `F3` in Edit | Switch the operator blocks between envelopes (EG) and keyboard scaling: left/right curve and depth, break point (BP) |
 | `F4` in Edit | Switch the operator blocks between numbers and graphs |
-| `T` / `Y` with envelope graphs | Halve / double the time shown, from 0.5 to 16 seconds |
-| `F2` in Directory | Store the current voice in the highlighted slot |
-| `F3` in Directory | Switch between internal and cartridge voices |
-| `F4` in Directory | Recall the last edit held in the DX7 recall buffer |
+| `F6` / `F7` with envelope graphs | Halve / double the time shown, from 0.5 to 16 seconds |
+| `F2` in Voices | Store the current voice in the highlighted slot |
+| `F3` in Voices | Switch between internal and cartridge voices |
+| `F4` in Voices | Recall the last edit held in the DX7 recall buffer |
 | `F5` in Edit | Edit the ten-character voice name |
 | `Tab` | Open Function or return to the previous page |
 | `F6` / `F7` / `F8` / `F9` in Function | Open Mod Wheel / Foot / Channel Aftertouch / Breath settings. Press the same key again to go back |
-| Arrow keys | Choose a voice in Directory. Move between Edit parameters. Use Up / Down in Function |
-| `Enter` in Directory | Load the voice under the yellow cursor |
-| `1`–`6` in Edit | Switch operators 1–6 on or off |
-| `Home` / `End` in Directory | First / last voice |
-| `Page Up` / `Page Down` in Directory | Switch columns, staying on the same row |
+| Arrow keys | Choose a voice in Voices. Move between Edit parameters. Use Up / Down in Function |
+| `Enter` in Voices | Load the voice under the amber cursor |
+| `Shift` + `1`–`6` in Edit | Switch operators 1–6 on or off |
+| `Home` / `End` in Voices | First / last voice |
+| `Page Up` / `Page Down` in Voices | Switch columns, staying on the same row |
 | `-` / `=` in Edit or Function | Decrease / increase by 1 |
 | `Page Down` / `Page Up` in Edit or Function | Decrease / increase by 10 |
 | `Home` / `End` in Edit or Function | Maximum / minimum using the DX7 data entry slider |
 
 **Name** opens the DX7’s character entry mode. Type letters (shown in capitals), digits, spaces, hyphens or periods. Left and Right move the cursor. Each character replaces the one under the cursor. Press `Enter` or `Esc` to finish. The name stays in the edit buffer until you store the voice.
 
-**Store and Recall** both ask for confirmation. Press `Enter` to proceed or `Esc` to cancel. Store overwrites the yellow slot in the displayed bank. First turn off internal memory protection in Panel with `F2`, then `-`, or follow the cartridge instructions above. Return to Editor with `F10`. Recall replaces the current edit with the firmware’s saved edit, for example after loading another voice.
+**Store and Recall** both ask for confirmation. Press `Enter` to proceed or `Esc` to cancel. Store overwrites the amber slot in the displayed bank. Check the OSD protection switch for the destination. Recall replaces the current edit with the firmware’s saved edit, for example after loading another voice.
 
 The Edit page draws the current algorithm. The bracket on the right of an operator is the feedback loop, and an operator that is switched off loses its box.
 
@@ -142,30 +138,28 @@ With graphs, the arrow keys and values work as before. The selected parameter an
 
 ### Joypad
 
-A joypad drives the Editor in either key layout, but not in Play. Assign the buttons with **Define joystick buttons** in the OSD.
+A joypad drives the Editor in either key layout. Assign the buttons with **Define joystick buttons** in the OSD.
 
 | Button | Action |
 | --- | --- |
 | D-pad | Move the cursor. Hold to repeat |
-| `A` | Load the voice in Directory. Increase by 1 in Edit and Function. Hold to repeat |
+| `A` | Load the voice in Voices. Increase by 1 in Edit and Function. Hold to repeat |
 | `B` | Decrease by 1. Hold to repeat |
-| `X` | Internal / cartridge voices in Directory. Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Mod Wheel / Foot / Channel Aftertouch / Breath / general in Function |
+| `X` | Internal / cartridge voices in Voices. Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Mod Wheel / Foot / Channel Aftertouch / Breath / general in Function |
 | `Y` in Edit | Switch between LFO and Pitch EG |
 | `L` / `R` | Decrease / increase by 10 |
 | `Select` | Open Function or return to the previous page |
-| `Start` | Switch between Directory and Edit |
+| `Start` | Switch between Voices and Edit |
 
 The editor presses DX7 panel buttons for you. Yellow marks the requested field and red marks the firmware's current selection. Allow time for the red cursor to catch up, especially after a large change.
 
 ## Load a bank through MIDI
 
-**Load bank** is the quick way. This one sends the file to the DX7's MIDI input instead, as a computer would, so it also takes other DX7 SysEx files, such as a single voice. It works with `.syx` files and raw 4,096-byte cartridge dumps (`.bin` or `.rom`). In **Panel**, press the keys in sequence.
+**Load bank** is the quick way. This one sends the file to the DX7's MIDI input instead, as a computer would, so it also takes other DX7 SysEx files, such as a single voice. It works with `.syx` files and raw 4,096-byte cartridge dumps (`.bin` or `.rom`). The default settings allow SysEx and internal writes.
 
-1. Press `F2`, then `-` to set **Memory Protect Internal** to **Off**.
-2. Press `F8` for **Function**, then `8` twice and `=` to set **MIDI SYS INFO** to **AVAIL**.
-3. Press `F6` for internal memory.
-4. Press `F12`, open **MIDI**, choose **Send as MIDI** and select the bank.
-5. After the transfer, press `1` to select the first voice. The previous edit buffer may be silent until you select a voice.
+1. If necessary, turn **Internal write protect** off in the OSD. If you disabled SYS INFO in Panel, press `F8`, then `8` twice and `=` to restore **AVAIL**.
+2. In the OSD open **MIDI → Send as MIDI** and select the file.
+3. After a bank transfer, choose a voice in Voices and press `Enter`. The previous edit buffer may be silent until you select a voice.
 
 ## MIDI
 
@@ -188,22 +182,22 @@ Plug in the USB MIDI keyboard first, then in the MiSTer OSD set UART mode to MID
 
 Use the pitch wheel on the same MIDI channel as your notes (channel 1 by default). Both interfaces accept standard MIDI pitch bend. The core starts at **±2 semitones**. Yamaha v1.8 uses the upper 7 bits of the wheel value.
 
-To change the range, select **Panel and Editor**, use `F10` if needed to enter Editor, then press `Tab` for Function. Select **Pitch Bend Range** with the arrow keys and adjust with `-` or `=`. Leave **Pitch Bend Step** at 0 for smooth bends. A range of 0 disables bending, and a nonzero Step forces a 12-semitone range.
+To change the range, in Editor press `Tab` for Function. Select **Pitch Bend Range** with the arrow keys and adjust with `-` or `=`. Leave **Pitch Bend Step** at 0 for smooth bends. A range of 0 disables bending, and a nonzero Step forces a 12-semitone range.
 
-The **mod wheel** (CC1) starts at range 50 with Pitch on, Amplitude and EG Bias off. These are global Function settings. Each voice sets its own LFO speed and pitch modulation sensitivity. In Panel, press `F8` for Function, then `A` for range, `S` for pitch, `D` for amplitude or `F` for EG bias. In Editor, press `Tab` and then `F6`. Adjust with `-` or `=`. Press `F6` to return to internal voices.
+The **mod wheel** (CC1) starts at range 50 with Pitch on, Amplitude and EG Bias off. These are global Function settings. Each voice sets its own LFO speed and pitch modulation sensitivity. In Panel, press `F8` for Function, then `A` for range, `S` for pitch, `D` for amplitude or `F` for EG bias. In Editor, press `Tab` and then `F6`. Adjust with `-` or `=`. Press `F6` again for general Function settings.
 
-**Foot control** (CC4) and **channel aftertouch** (channel pressure, D0 on channel 1) start with the same pitch-only settings as the wheel. **Breath control** (CC2) starts at range 0 with all assignments off. These settings apply across Panel, Editor and Play.
+**Foot control** (CC4) and **channel aftertouch** (channel pressure, D0 on channel 1) start with the same pitch-only settings as the wheel. **Breath control** (CC2) starts at range 0 with all assignments off. These settings apply in both interfaces.
 
-| Controller | Panel after `F8` (Range / Pitch / Amplitude / EG Bias) | Editor after `Tab` | Play |
+| Controller | Panel after `F8` (Range / Pitch / Amplitude / EG Bias) | Editor after `Tab` | Voices meter |
 | --- | --- | --- | --- |
-| Mod wheel | `A` / `S` / `D` / `F` | `F6` | MW |
-| Foot | `G` / `H` / `J` / `K` | `F7` | FC |
-| Channel aftertouch | `B` / `N` / `M` / `,` | `F8` | AT |
-| Breath | `Z` / `X` / `C` / `V` | `F9` | BC |
+| Mod wheel | `A` / `S` / `D` / `F` | `F6` | Mod |
+| Foot | `G` / `H` / `J` / `K` | `F7` | Foot |
+| Channel aftertouch | `B` / `N` / `M` / `,` | `F8` | Touch |
+| Breath | `Z` / `X` / `C` / `V` | `F9` | Breath |
 
 In Editor, use Up/Down to select a field. Repeat the shortcut to return to Function. Adjust with `-` or `=` in either interface. Try **ROM1A 02 BRASS 2** for vibrato. Pitch requires nonzero range, Pitch on and voice pitch sensitivity. Amplitude and EG Bias depend on operator amplitude sensitivity. EG Bias can quiet the voice when the controller is at zero.
 
-**Sustain** (CC64) works independently of CC4. Set the pedal to send 127 down and 0 up. Yamaha v1.8 treats any nonzero value as down. Hold the pedal, release the keys, then lift the pedal to release the sustained notes. Play shows `*` while down and `-` while up.
+**Sustain** (CC64) works independently of CC4. Set the pedal to send 127 down and 0 up. Yamaha v1.8 treats any nonzero value as down. Hold the pedal, release the keys, then lift the pedal to release the sustained notes. The Sustain label lights while either Space or the pedal is down.
 
 To check the wheel, select **ROM1A 02 BRASS 2**, hold a note and sweep CC1 from 0 to 127 and back. Listen for vibrato that deepens and then stops. **ROM2B 02 SYN-LEAD 3** has higher sensitivity. Both start with zero automatic pitch modulation. With **ROM1A 31 TRAIN**, the wheel reading should still move but pitch sensitivity is zero.
 

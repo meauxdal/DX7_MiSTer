@@ -19,7 +19,7 @@ sh tools/build_editor.sh
 mkdir -p sim/out
 [ -d sim/work_cpu ] || vlib sim/work_cpu >/dev/null
 vlog -sv -quiet -work sim/work_cpu rtl/cpu/hd6303.sv \
-	rtl/board/dx7_editor.sv rtl/board/dx7_video.sv sim/tb_video.sv
+	rtl/board/dx7_editor.sv rtl/board/dx7_video.sv rtl/board/dx7_play_display.sv rtl/board/dx7_play_keys.sv sim/tb_video.sv
 run() {		# picture name, simulator arguments
 	name=$1
 	shift

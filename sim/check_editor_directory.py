@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Elle Ball
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-"""Check the Directory's voice selection, the operator keys and long value
+"""Check the Voices's voice selection, the operator keys and long value
 changes against Yamaha v1.8.
 
 Usage: python sim/check_editor_directory.py [directory|reload|limits|help|cartridge|
@@ -15,7 +15,7 @@ from pathlib import Path
 
 from editor_board import Board, Editor, KEYS, run
 
-CURRENT, CURSOR, PLAIN = 0xF8, 0x1B, 0x17     # voice number attributes
+CURRENT, CURSOR, PLAIN = 0x33, 0x13, 0x74     # voice number attributes
 
 
 class Bench:
@@ -53,10 +53,13 @@ class Bench:
         return self.b.ram[address - 0x1000]
 
     def number_attr(self, voice):
-        return self.ed.attr_at(3 + voice % 16, 1 + voice // 16 * 13)
+        return self.ed.attr_at(3 + voice % 16, 2 + voice // 16 * 20)
+
+    def marker(self, voice):
+        return self.ed.attr_at(3 + voice % 16, voice // 16 * 20)
 
     def page(self, title):
-        return self.ed.text().splitlines()[2].startswith(title)
+        return self.ed.text().splitlines()[2].lstrip().startswith(title)
 
     def loaded(self, voice):
         """The firmware plays this internal voice: number, name, LCD."""
@@ -76,7 +79,7 @@ def check_directory():
     t = Bench()
     start = t.ram(0x209D)
     t.panel(0)                                  # voice 1
-    t.wait("voice 1", lambda: t.loaded(0) and t.number_attr(0) == CURRENT)
+    t.wait("voice 1", lambda: t.loaded(0) and t.marker(0) == CURRENT)
     t.key("UP")                                 # wraps to 32
     t.cursor(31)
     t.key("DOWN")
@@ -87,13 +90,13 @@ def check_directory():
     assert t.number_attr(16) == PLAIN
     assert t.loaded(0) and not t.ed.taps, "browsing must not press buttons"
     t.key("ENTER")
-    t.wait("load 18", lambda: t.loaded(17) and t.number_attr(17) == CURRENT)
+    t.wait("load 18", lambda: t.loaded(17) and t.marker(17) == CURRENT)
     t.key("LEFT")
     t.cursor(1)
     t.panel(4)                                  # panel picks voice 5
-    t.wait("follow panel", lambda: t.number_attr(4) == CURRENT)
+    t.wait("follow panel", lambda: t.marker(4) == CURRENT)
     assert t.number_attr(1) == PLAIN, "the cursor follows the panel"
-    print(f"PASS: Directory cursor, wrapping, Enter, panel sync ({start=})")
+    print(f"PASS: Voices cursor, wrapping, Enter, panel sync ({start=})")
 
 
 def check_reload():
@@ -105,7 +108,7 @@ def check_reload():
     t.panel(6)
     t.key("INC", .3)
     t.key("F1")
-    t.wait("Directory", lambda: t.page("Directory"))
+    t.wait("Voices", lambda: t.page("Voices"))
     assert t.ram(0x20A1) == 1
     t.key("DOWN")
     t.cursor(5)
@@ -123,7 +126,7 @@ def check_name():
     t = Bench()
     t.key("F1")
     t.key("F5", .52)
-    assert t.ed.attr_at(3, 0) == CURSOR, t.ed.text()
+    assert t.ed.attr_at(3, 0) == 0x1B, t.ed.text()
     keys = "A LEFT Z SPACE 1 MINUS DOT RIGHT T Y ENTER".split()
     run(t.b, t.ed, 1.6, [(i * .05, *KEYS[k]) for i, k in enumerate(keys)])
     name = bytes(t.b.ram[0x1091:0x109B])
@@ -245,38 +248,35 @@ def check_limits():
     t.key("DOWN", .4)
     value("HOME", "=12")
     value("END", "= 0")
-    print("PASS: Directory jumps and data entry endpoints, signed detune and pitch bend")
+    print("PASS: Voices jumps and data entry endpoints, signed detune and pitch bend")
 
 
 def check_help():
     t = Bench()
-    t.wait("Editor help", lambda: "Enter load" in t.ed.text().splitlines()[20])
-    rows = t.ed.text().splitlines()
-    assert "unsaved edits" in rows[21] and "F2 Store" in rows[23]
-    assert "F1 Edit" in rows[25] and "Esc Help" in rows[25]
+    t.wait("Editor", lambda: "Voices / Internal" in t.ed.text())
     t.key("DOWN")
     t.key("ESC", .25)
-    assert "Directory   /   Controls" in t.ed.text()
+    assert "Voices / Controls" in t.ed.text()
     t.key("ENTER")
     t.key("ESC", .25)
     t.cursor(1)
     assert t.loaded(0)
     t.key("F4")
-    assert "Recall edits? Enter yes / Esc cancel" in t.ed.text()
+    t.wait("Recall prompt", lambda: "Recall edits? Enter yes / Esc cancel" in t.ed.text())
     t.key("ESC")
     t.ed.bank_error = True
     t.wait("reject", lambda: "Bank rejected" in t.ed.text())
     t.key("F2")
-    assert "Overwrite slot? Enter yes / Esc cancel" in t.ed.text()
+    t.wait("Store prompt", lambda: "Overwrite slot? Enter yes / Esc cancel" in t.ed.text())
     t.key("ESC")
     t.wait("reject after cancel", lambda: "Bank rejected" in t.ed.text())
     t.ed.bank_error = False
     t.ed.keys_on = False
-    t.wait("Panel footer", lambda: "F10 Editor" in t.ed.text())
+    t.wait("Panel footer", lambda: "Panel" in t.ed.text())
     t.key("ESC", .25)
-    assert "DX7 Panel   /   Controls" in t.ed.text()
+    assert "DX7 Panel / Controls" in t.ed.text()
     t.key("ESC", .25)
-    assert "F11 Play" in t.ed.text()
+    assert "Panel" in t.ed.text() and "F11" not in t.ed.text()
     print("PASS: help follows the keyboard mode")
 
 
@@ -291,12 +291,12 @@ def check_cartridge():
     t.key("F3")
     t.wait("internal voices", lambda: "BRASS" in t.ed.text().splitlines()[3])
     t.wait("no current voice", lambda: all(
-        t.number_attr(v) != CURRENT for v in range(32)))
+        t.marker(v) != CURRENT for v in range(32)))
     t.key("DOWN")
     t.cursor(0)
     t.key("DOWN")
     t.key("KPENTER")
-    t.wait("load 2", lambda: t.loaded(1) and t.number_attr(1) == CURRENT)
+    t.wait("load 2", lambda: t.loaded(1) and t.marker(1) == CURRENT)
     print("PASS: internal voice loaded after a cartridge voice")
 
 
@@ -306,28 +306,29 @@ def check_slot():
               "DX7-ROM3A.syx").read_bytes()[6:4102]
     t.b.insert(voices)
     t.panel(2)
-    t.wait("voice 3", lambda: t.loaded(2) and t.number_attr(2) == CURRENT)
+    t.wait("voice 3", lambda: t.loaded(2) and t.marker(2) == CURRENT)
     t.key("PADX")                               # as F3
     t.wait("cartridge", lambda: "Cartridge" in t.ed.text().splitlines()[2])
     name = [voices[v * 128 + 118:][:10].decode("ascii") for v in range(32)]
+    t.wait("second column", lambda: name[-1].rstrip() in t.ed.text().splitlines()[18][20:])
     rows = t.ed.text().splitlines()
     for v in range(32):
-        assert name[v].rstrip() in rows[3 + v % 16][v // 16 * 13:], v
-    assert t.number_attr(2) != CURRENT and not t.ed.taps
+        assert name[v].rstrip() in rows[3 + v % 16][v // 16 * 20:], v
+    assert t.marker(2) != CURRENT and not t.ed.taps
     t.key("DOWN")
     t.cursor(0)
     t.key("DOWN")
     t.cursor(1)
     t.key("ENTER")
     t.wait("cartridge voice 2", lambda: t.ram(0x20AF) == 1
-           and t.ram(0x209D) == 1 and t.number_attr(1) == CURRENT)
+           and t.ram(0x209D) == 1 and t.marker(1) == CURRENT)
     assert bytes(t.b.ram[0x1091:0x109B]).decode("ascii") == name[1]
     t.panel(37)                                 # the panel goes back
     t.panel(8)
     t.wait("internal again", lambda: t.loaded(8)
-           and t.number_attr(8) == CURRENT
+           and t.marker(8) == CURRENT
            and "Internal" in t.ed.text().splitlines()[2])
-    print("PASS: cartridge Directory, loading from it, following the panel")
+    print("PASS: cartridge Voices, loading from it, following the panel")
 
 
 def check_operators():
@@ -338,21 +339,23 @@ def check_operators():
     all_on = t.ram(0x209B)
     assert all_on == 0x3F, hex(all_on)
     before = bytes(t.b.ram[0x1000:0x109B])
-    t.key("1", .04)                             # queued behind EDIT
-    t.key("6", .04)
-    t.key("3", .04)
+    t.key("1")
+    assert not t.ed.taps
+    t.key("SHIFT+1", .04)                             # queued behind EDIT
+    t.key("SHIFT+6", .04)
+    t.key("SHIFT+3", .04)
     t.wait("OP1, OP3, OP6 off", lambda: t.ram(0x209B) == 0b010110)
     for op, row, col, on in ((1, 8, 0, 0), (2, 8, 20, 1), (3, 13, 0, 0),
                              (4, 13, 20, 1), (5, 18, 0, 1), (6, 18, 20, 0)):
         want = 0x1A if on else 0xF5
         t.wait(f"OP{op} title", lambda: t.ed.attr_at(row, col) == want)
     for name in "136":
-        t.key(name, .25)
+        t.key("SHIFT+" + name, .25)
     t.wait("all on", lambda: t.ram(0x209B) == 0x3F)
     assert bytes(t.b.ram[0x1000:0x109B]) == before, "voice data changed"
     rows = t.ed.text().splitlines()
-    assert "Arrows select" in rows[23] and "Esc Help" in rows[25], rows[23:]
-    t.key("2", .3)
+    assert "Arrows" not in rows[23] and "[Esc] Controls" in rows[25], rows[23:]
+    t.key("SHIFT+2", .3)
     t.key("F2", .6)                             # editing still works after it
     assert "Pitch EG" in t.ed.text().splitlines()[3]
     t.wait("E29 selected", lambda: t.ram(0x20A3) == 28)

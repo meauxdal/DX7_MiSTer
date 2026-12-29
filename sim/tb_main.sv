@@ -36,7 +36,7 @@ module tb_main;
 		.cart_in(1'b0), .cart_prot(1'b1), .cart_a(), .cart_we(), .cart_d(),
 		.cart_q(8'h00),
 		.kbd_brk({61{1'b1}}), .kbd_mk(61'd0), .sw(sw), .adc(adc),
-		.pedal_n(2'b11), .midi_in(1'b1), .midi_out(midi_out),
+		.protect(2'b0), .pedal_n(2'b11), .midi_in(1'b1), .midi_out(midi_out),
 		.lcd_dd_a(7'd0), .lcd_dd_q(), .lcd_cg_a(6'd0), .lcd_cg_q(),
 		.lcd_on(), .lcd_cursor(), .lcd_blink(), .lcd_cursor_idx(),
 		.led_r(led_r), .led_l(led_l),

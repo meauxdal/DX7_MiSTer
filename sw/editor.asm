@@ -6,27 +6,27 @@
 ; tools/build_editor.sh (Macro Assembler AS: asl + p2bin), which writes
 ; rtl/mem/editor.hex. The Edit page tables come from tools/gen_ed_edit.py.
 ;
-; The Directory shows the 32 internal voice names. The Edit page shows
+; Voices shows the 32 internal voice names. The Edit page shows
 ; the voice in the edit buffer; Tab opens the synth's Function controls
 ; or returns to the previous view. Every frame, in vertical blank, the current
 ; page is redrawn from the DX7's RAM, so the screen follows whatever the
 ; panel or MIDI does. The page follows the firmware's mode: EDIT shows the
-; Edit page, play mode the Directory, and FUNCTION shows the Function page.
+; Edit page, play mode Voices, and FUNCTION shows the Function page.
 ;
-; F10 hands the PC keyboard to the editor (rows 0-1 say which).
+; The OSD assigns the keyboard (rows 0-1 say which).
 ; Then F1 flips the page, F2 swaps LFO and Pitch EG in Edit, F3
 ; swaps the operators' EGs and keyboard scaling, F4 their numbers and
-; graphs (T and Y change the graphs' time scale), and F6-F9
-; toggle controller settings in Function. Directory F2 and F4 confirm
+; graphs (F6 and F7 change the graphs' time scale), and F6-F9
+; toggle controller settings in Function. Voices F2 and F4 confirm
 ; Store and Recall. Edit F5 holds CHAR for voice name entry.
-; Esc flips the reference card. Arrows move, 1-6 toggle operators,
+; Esc flips the reference card. Arrows move, Shift+1-6 toggle operators,
 ; - / = step by one, PgDn/PgUp by ten, Home/End move the data slider
 ; to maximum/minimum. The editor never writes the firmware's memory: it presses the
 ; DX7's own buttons (EDIT, OP SELECT, the parameter's edit button, NO/YES)
 ; one at a time, rereading the firmware's state before each press, until
 ; the firmware has the parameter under the cursor selected and the steps
 ; are done. The red cursor is always where the firmware is; a yellow one
-; marks where the editor is still heading. In the Directory the cursor keys
+; marks where the editor is still heading. In Voices the cursor keys
 ; move a yellow cursor and Enter loads that voice, so that browsing alone
 ; never throws away an edit.
 ;
@@ -45,6 +45,7 @@ KEYC	equ	$5003			; last PS/2 key code
 PAD_A	equ	$91			; joypad codes (dx7_pad.sv)
 PAD_X	equ	$92
 KEYF	equ	$5004			; b0 E0 code, b1 pressed, b7 new
+VIEWIO	equ	$5008			; b0 Name, b1 monitor, b2 piano
 CARDIO	equ	$5005			; W: inhibit panel keys while reading
 SLIDER	equ	$5007			; R/W: shared data entry slider
 SWIO	equ	$5006			; W: b7 press / release, b5-0 switch
@@ -105,14 +106,13 @@ MAGENTA	equ	$D
 GREY	equ	$E
 WHITE	equ	$F
 
+A_BAND	equ	$21			; membrane green on black
+A_MARK	equ	$33			; loaded voice
+A_SLOT	equ	$13			; cursor
 A_TOP	equ	(GREY<<4)|BLACK		; rows 0-1 around the LCD
 A_HEAD	equ	(WHITE<<4)|DBLUE	; page title
 A_BAR	equ	(BLACK<<4)|CYAN		; title bar, right half
-A_NUM	equ	(BLACK<<4)|CYAN		; voice numbers
 A_NAME	equ	(WHITE<<4)|DBLUE	; voice names, page background
-A_CURN	equ	(WHITE<<4)|MRED		; number of the current voice
-A_CURV	equ	(WHITE<<4)|LBLUE	; name of the current voice
-A_EMPTY	equ	(LBLUE<<4)|DBLUE	; no voice (cartridge, later)
 A_HELP	equ	(DGREEN<<4)|GREY	; key help
 A_KEY	equ	(DBLUE<<4)|GREY
 A_NAV	equ	(BLACK<<4)|GREY
@@ -157,11 +157,11 @@ attr	rmb	1			; attribute for the current text
 cnt	rmb	1
 num	rmb	1			; voice number, BCD
 vno	rmb	1			; voice index 0-47
-cur	rmb	1			; current voice 0-31, $FF: not in this Directory
+cur	rmb	1			; current voice 0-31, $FF: not in this Voices
 fwok	rmb	1			; STAT bit 1 this frame
 shown	rmb	1			; opview << 7 | keys << 6 | page << 4 | fwok | pitchview
-page	rmb	1			; 0 Directory, 1 Edit, 2 Function
-voicepg	rmb	1			; most recent Directory or Edit view
+page	rmb	1			; 0 Voices, 1 Edit, 2 Function
+voicepg	rmb	1			; most recent Voices or Edit view
 prevmd	rmb	1			; INMODE last frame
 prevpar	rmb	1			; last edit parameter, $FF outside edit mode
 pitchview rmb	1			; block B: 0 LFO, 1 Pitch EG
@@ -184,12 +184,12 @@ tries	rmb	1			; presses since the last key
 injt	rmb	1			; frames left of the current tap
 injsw	rmb	1			; switch being tapped
 card	rmb	1			; reference card open
-dircur	rmb	1			; Directory cursor 0-31, $FF: current voice
+dircur	rmb	1			; Voices cursor 0-31, $FF: current voice
 dirprev	rmb	1			; current voice last frame
 dirvoice rmb	1			; voice being loaded
 dirload	rmb	1			; 2: press MEMORY INT / CRT, 1: the voice, 0 idle
 dirsw	rmb	1			; which of the two
-dirview	rmb	1			; Directory of 0 internal, 1 cartridge voices
+dirview	rmb	1			; Voices of 0 internal, 1 cartridge voices
 dirmax	rmb	1			; voices there: 32, or 0 without a cartridge
 prevcrt	rmb	1			; CRTINT last frame
 opkeys	rmb	1			; operator buttons to press, bit 0 = OP1
@@ -228,12 +228,14 @@ notice	rmb	1
 endpoint rmb	1			; 1 maximum, 2 minimum, 0 no request
 finishval rmb	1			; slider position after retrigger
 nameq	equ	$0C00			; 16 queued panel keys
+keyflags rmb	1
 egq	rmb	4			; rates of the stages, 0-63
 
 ; ---------------------------------------------------------------- code
 	org	$A000
 reset:
 	lds	#$0FFF			; stack at the top of work RAM
+	clr	dirmax
 	ldaa	#$FF
 	staa	shown
 	staa	prevmd
@@ -329,7 +331,10 @@ fr_same:
 	beq	frame
 	tst	card
 	bne	fr_inj
+	tst	action
+	bne	fr_params
 	jsr	midi_ch
+fr_params:
 	jsr	findfw
 	tst	page
 	bne	fr_ed
@@ -341,11 +346,30 @@ fr_ed:	ldaa	page
 	jsr	edit_draw
 	bra	fr_inj
 fr_fn:	jsr	func_draw
-fr_inj:	jsr	message
+fr_inj:	jsr	view
+	jsr	message
 	jsr	inject
 	jmp	frame
 
 ; ------------------------------------------------- static page layout
+view:
+	ldaa	action
+	cmpa	#3
+	bne	v_card
+	ldaa	#1
+	bra	v_out
+v_card:	tst	card
+	beq	v_work
+	ldaa	STAT
+	anda	#4
+	bra	v_out
+v_work:	clra
+	tst	page
+	bne	v_out
+	ldaa	#2
+v_out:	staa	VIEWIO
+	rts
+
 layout:
 	jsr	gforget
 	ldaa	#BLACK
@@ -467,11 +491,7 @@ lay_g2:	ldaa	#A_GRAPH
 	bne	lay_gt
 	tst	opview
 	bne	lay_lfo
-lay_gt:	ldx	#t_time
-	ldaa	STAT
-	bita	#4
-	bne	lay_width
-	ldx	#t_duration
+lay_gt:	ldx	#t_duration
 lay_width:
 	jsr	texts
 	ldx	#pos(7,31)
@@ -580,7 +600,8 @@ keypoll:
 	ldaa	KEYF
 	bmi	kp_ev
 	rts
-kp_ev:	ldab	KEYC
+kp_ev:	staa	keyflags
+	ldab	KEYC
 	staa	KEYF			; taken
 	bita	#2
 	beq	kp_end
@@ -665,7 +686,7 @@ kp_controllers:
 kp_f3end:
 	rts
 kp_dirv:
-	ldaa	dirview			; internal / cartridge (Directory)
+	ldaa	dirview			; internal / cartridge (Voices)
 	eora	#1
 	staa	dirview
 	ldaa	#$FF			; the cursor starts at the current voice
@@ -685,9 +706,13 @@ kp_ctrlkeys:
 	cmpb	#$0A			; F8 aftertouch
 	bne	kp_tab
 kp_ctrl:
+	pshb
 	ldab	page
 	cmpb	#PAGE_FUNC
-	bne	kp_ignore
+	pulb
+	beq	kp_controller
+	jmp	kp_graph
+kp_controller:
 	cmpa	funcview
 	bne	kp_view
 	clra
@@ -714,11 +739,14 @@ kp_tabend:
 kp_back:
 	ldaa	voicepg
 	jmp	setpage
-kp_mn:	cmpb	#$5A			; Enter: load a voice (Directory)
+kp_mn:	cmpb	#$5A			; Enter: load a voice (Voices)
 	beq	kp_enter
 	ldaa	page			; 1-6: operator on/off (Edit)
 	cmpa	#1
 	bne	kp_minus
+	ldaa	keyflags
+	bita	#4
+	beq	kp_minus
 	ldx	#opcodes
 	ldaa	#1
 kp_op:	cmpb	0,x
@@ -824,20 +852,20 @@ kp_graph:
 kg_t:	tst	graph
 	beq	pd_end
 	ldaa	tscale
-	cmpb	#$2C			; T: half the time
+	cmpb	#$0B			; F6: half the time
 	bne	kg_y
 	deca
 	bmi	pd_end
 	bra	kg_set
-kg_y:	cmpb	#$35			; Y: twice the time
+kg_y:	cmpb	#$83			; F7: twice the time
 	bne	pd_end
 	inca
 	cmpa	#6
 	beq	pd_end
 kg_set:	staa	tscale
 	rts
-; joypad: A loads a voice in the Directory and is +1 elsewhere; X shows
-; the page's next view (Directory: internal, cartridge; Edit: EG, EG graphs, scaling, scaling graphs;
+; joypad: A loads a voice in Voices and is +1 elsewhere; X shows
+; the page's next view (Voices: internal, cartridge; Edit: EG, EG graphs, scaling, scaling graphs;
 ; Function: mod wheel, foot, aftertouch, breath, general)
 kp_pad:	cmpb	#PAD_X
 	bhi	pd_end
@@ -874,7 +902,7 @@ padviews:
 move:
 	tst	page
 	bne	mv_page
-	; Directory: up / down one voice, left / right one column, wrapping
+	; Voices: up / down one voice, left / right one column, wrapping
 	ldab	dircur
 	cmpb	#32
 	bcs	mv_dir
@@ -1025,7 +1053,7 @@ sp_save:
 	clr	tries
 	clr	opkeys
 	ldab	#$FF
-	stab	dircur			; Directory opens at the current voice
+	stab	dircur			; Voices opens at the current voice
 	cmpa	#PAGE_FUNC
 	beq	sp_func
 	staa	voicepg
@@ -1101,7 +1129,7 @@ findfw:
 	ldaa	#$FF
 	staa	fwfld
 	ldaa	page
-	beq	ff_none			; the Directory has no fields
+	beq	ff_none			; Voices has no fields
 	cmpa	#PAGE_FUNC
 	beq	ff_func
 	ldaa	INMODE
@@ -1361,7 +1389,7 @@ lv_write:
 	staa	SLIDER
 	rts
 
-; Directory confirmations capture the slot before MEMORY can move the cursor.
+; Voices confirmations capture the slot before MEMORY can move the cursor.
 confirm:
 	tst	dirload
 	bne	ac_ret
@@ -1376,6 +1404,7 @@ name_start:
 	ldaa	#3
 	staa	action
 	ldaa	#1
+	staa	VIEWIO
 	staa	stepno
 	clr	want
 	clr	pend
@@ -1564,7 +1593,8 @@ an_type:
 	tst	closing
 	bne	an_end
 	rts
-an_end:	ldaa	#SW_EDIT
+an_end:	clr	VIEWIO
+	ldaa	#SW_EDIT
 	staa	SWIO
 	clr	action
 	rts
@@ -1576,19 +1606,36 @@ an_pop:	ldx	#nameq
 	ldaa	0,x
 	jmp	press
 
-; Replace the bottom hint only while a prompt or error is active.
+; Use the top banner for confirmations and feedback, the footer for Name.
 message:
 	ldaa	STAT
 	bita	#4
 	bne	msg_mode
 	tst	stepno
 	bne	msg_mode
-	clr	action			; cancel unanswered prompts on F10
+	clr	action			; cancel unanswered prompts in Panel
 msg_mode:
 	ldaa	action			; keep confirmations visible during a warning
 	bne	msg_show
 	ldaa	STAT
 	anda	#16
+	bne	msg_show
+	tst	card
+	bne	msg_show
+	tst	page
+	bne	msg_show
+	ldab	$20A5
+	cmpb	#1
+	bne	msg_load
+	ldaa	#32
+	bra	msg_show
+msg_load:
+	tst	dirview
+	bne	msg_show
+	tst	PATCHNO
+	bne	msg_show
+	ldaa	STAT
+	anda	#64
 msg_show:
 	tsta
 	beq	msg_state
@@ -1612,6 +1659,12 @@ msg_end:	tsta
 	ldx	#t_recalling
 	cmpa	#$82
 	beq	msg_draw
+	ldx	#t_loaded
+	cmpa	#64
+	beq	msg_draw
+	ldx	#t_dirty
+	cmpa	#32
+	beq	msg_draw
 	ldx	#t_reject
 	cmpa	#16
 	beq	msg_draw
@@ -1627,27 +1680,27 @@ msg_draw:
 msg_ret:rts
 
 t_storing:
-	fdb	pos(25,0)
+	fdb	pos(2,0)
 	fcb	A_TGT
 	fcc	" Storing voice...                       "
 	fcb	0
 	fdb	0
 
 t_recalling:
-	fdb	pos(25,0)
+	fdb	pos(2,0)
 	fcb	A_TGT
 	fcc	" Recalling edits...                     "
 	fcb	0
 	fdb	0
 
 t_store:
-	fdb	pos(25,0)
+	fdb	pos(2,0)
 	fcb	A_TGT
 	fcc	" Overwrite slot? Enter yes / Esc cancel "
 	fcb	0
 	fdb	0
 t_recall:
-	fdb	pos(25,0)
+	fdb	pos(2,0)
 	fcb	A_TGT
 	fcc	" Recall edits? Enter yes / Esc cancel   "
 	fcb	0
@@ -1655,13 +1708,25 @@ t_recall:
 t_name:
 	fdb	pos(25,0)
 	fcb	A_TGT
-	fcc	" A-Z 0-9 Space - .  Left/Right Enter end"
+	fcc	"A-Z 0-9 Space - .  L/R   Enter/Esc end  "
+	fcb	0
+	fdb	0
+t_loaded:
+	fdb	pos(2,0)
+	fcb	$31
+	fcc	" Bank loaded / 01          "
+	fcb	0
+	fdb	0
+t_dirty:
+	fdb	pos(2,0)
+	fcb	$31
+	fcc	" Voices / Load loses edits "
 	fcb	0
 	fdb	0
 t_reject:
-	fdb	pos(25,0)
+	fdb	pos(2,0)
 	fcb	A_CUR
-	fcc	" Bank rejected - voices unchanged       "
+	fcc	" Bank rejected             "
 	fcb	0
 	fdb	0
 
@@ -3048,15 +3113,7 @@ help:
 	ldx	#s_func
 hl_s:	jsr	puts
 	jmp	hl_pad
-hl_ed:	ldaa	#'E'
-	jsr	putc
-	ldaa	CURPAR
-	anda	#31
-	inca
-	jsr	put2
-	ldaa	#' '
-	jsr	putc
-	ldab	CURPAR
+hl_ed:	ldab	CURPAR
 	andb	#31
 	ldx	#bflags
 	abx
@@ -3115,8 +3172,7 @@ hl_pad:	ldx	dst			; blank the rest of the old text
 hl_end:	rts
 
 ; ------------------------------------------------------ directory names
-; Three columns of 16: voices 1-32 from internal memory, 33-48 (the
-; cartridge) empty for now. The current voice is highlighted.
+; Two columns of 16 with a separate loaded marker.
 dir_names:
 	clra				; a voice from the other memory: go there
 	tst	CRTINT
@@ -3133,20 +3189,54 @@ dn_same:
 	; the title's second word, and how many voices there are
 	ldx	#pos(2,10)
 	stx	dst
-	ldaa	#A_HEAD
+	ldaa	#A_BAND
 	staa	attr
 	ldaa	#32
 	ldx	#s_int
 	tst	dirview
-	beq	dn_ttl
-	ldx	#s_crt
+	bne	dn_cart
+	ldab	STAT
+	bitb	#32
+	bne	dn_ttl
+	clra
+	bra	dn_ttl
+dn_cart:	ldx	#s_crt
 	ldab	STAT
 	bitb	#8
 	bne	dn_ttl
 	clra
 	ldx	#s_nocrt
-dn_ttl:	staa	dirmax
+dn_ttl:	ldab	dirmax
+	staa	dirmax
+	pshb
+	tst	notice
+	bne	dn_keep
 	jsr	puts
+dn_keep:	pulb
+	tst	dirmax
+	beq	dn_clear
+	tstb
+	bne	dn_active
+dn_clear:
+	ldx	#pos(19,0)
+	stx	lim
+	ldx	#pos(3,0)
+	ldd	#A_NAME
+	jsr	fill
+	tst	dirmax
+	bne	dn_active
+	tst	dirview
+	bne	dn_none
+	ldaa	STAT
+	bita	#8
+	bne	dn_inserted
+	ldx	#t_empty
+	jmp	texts
+dn_inserted:
+	ldx	#t_inserted
+	jmp	texts
+dn_none: rts
+dn_active:
 	ldab	#$FF			; current voice, if it is in this list
 	ldaa	prevcrt
 	cmpa	dirview
@@ -3172,7 +3262,7 @@ dn_go:
 	beq	dn_src
 	ldx	#CART+118
 dn_src:	stx	src
-	ldx	#pos(3,1)
+	ldx	#pos(3,2)
 	stx	dst
 	ldaa	#1
 	staa	num
@@ -3180,15 +3270,23 @@ dn_src:	stx	src
 
 dn_voice:
 	; number: two BCD digits
-	ldab	#A_NUM
+	ldx	dst
+	dex
+	dex
+	dex
+	dex
 	ldaa	vno
 	cmpa	cur
-	bne	dn_nc
-	ldab	#A_CURN
-	bra	dn_n1
-dn_nc:	cmpa	dircur
+	beq	dn_mark
+	ldd	#A_NAME
+	bra	dn_marker
+dn_mark: ldd	#A_MARK			; amber marker, independent of cursor
+dn_marker: std	0,x
+	ldaa	vno
+	ldab	#A_LBL
+	cmpa	dircur
 	bne	dn_n1
-	ldab	#A_TGT
+	ldab	#A_SLOT
 dn_n1:	ldx	dst
 	ldaa	num
 	lsra
@@ -3201,24 +3299,23 @@ dn_n1:	ldx	dst
 	anda	#$0F
 	adda	#'0'
 	std	2,x
-	; name: 10 characters
-	ldab	#A_NAME
 	ldaa	vno
-	cmpa	cur
-	bne	dn_ac
-	ldab	#A_CURV
-	bra	dn_a1
-dn_ac:	cmpa	dircur
-	bne	dn_a1
-	ldab	#A_TGT
-dn_a1:	cmpa	dirmax
-	bcs	dn_a2
-	ldab	#A_EMPTY
-dn_a2:	stab	attr
-	inx
-	inx
-	inx
-	inx
+	cmpa	dircur
+	beq	dn_gap
+	ldab	#A_NAME
+dn_gap:	clra
+	std	4,x
+	std	26,x
+	std	28,x
+	std	30,x
+	std	32,x
+	dex
+	dex
+	std	0,x
+	ldx	dst
+	stab	attr
+	ldab	#6
+	abx
 	stx	lim			; lim = where the next character goes
 	ldaa	#10
 	staa	cnt
@@ -3259,13 +3356,9 @@ dn_put:	ldab	attr
 	ldaa	vno
 	cmpa	#16
 	bne	dn_c3
-	ldx	#pos(3,14)
+	ldx	#pos(3,22)
 	stx	dst
 dn_c3:	cmpa	#32
-	bne	dn_c4
-	ldx	#pos(3,27)
-	stx	dst
-dn_c4:	cmpa	#48
 	beq	dn_end
 	jmp	dn_voice
 dn_end:	rts
@@ -3284,7 +3377,10 @@ mc_1:	adda	#'0'
 	psha
 	tba
 	ldab	#A_BAR
-	std	pos(2,37)
+	tst	page
+	bne	mc_put
+	ldab	#$F1
+mc_put:	std	pos(2,37)
 	pula
 	std	pos(2,38)
 	rts
@@ -3393,29 +3489,7 @@ t_common:
 ; Draw only bindings that belong to the active keyboard layout.
 hints:
 	ldx	#t_escape
-	jsr	texts
-	ldaa	STAT
-	bita	#4
-	beq	h_panel
-	tst	fwok
-	beq	h_done
-	ldaa	page
-	ldx	#t_dire
-	tsta
-	beq	h_draw
-	ldx	#t_edkeys
-	cmpa	#PAGE_FUNC
-	bne	h_draw
-	ldx	#t_fnkeys
-h_draw:	jmp	texts
-h_panel:
-	ldx	#t_keyp
-	jsr	texts
-	tst	page
-	bne	h_done
-	ldx	#t_paneldir
-	bra	h_draw
-h_done:	rts
+	jmp	texts
 
 reference:
 	ldx	#pos(26,0)
@@ -3425,419 +3499,377 @@ reference:
 	jsr	fill
 	ldx	#t_common
 	jsr	texts
-	ldx	#t_return
-	jsr	texts
 	ldaa	STAT
 	ldx	#t_panelcard
 	bita	#4
 	beq	h_draw
-	ldx	#t_switch
-	jsr	texts
 	ldaa	page
 	ldx	#t_dircard
 	tsta
 	beq	h_draw
-	ldx	#t_values
-	jsr	texts
-	ldaa	page
 	ldx	#t_editcard
 	cmpa	#PAGE_FUNC
 	bne	h_draw
 	ldx	#t_funccard
-	bra	h_draw
+	jsr	texts
+	ldx	#t_fromvoices
+	tst	voicepg
+	beq	h_draw
+	ldx	#t_fromedit
+h_draw:	jmp	texts
 
 t_escape:
-	fdb	pos(25,30)
-	fcb	A_NAV
-	fcc	"Esc Help"
+	fdb	pos(25,25)
+	fcb	A_KEY
+	fcc	"[Esc] Controls"
 	fcb	0
 	fdb	0
 
-t_keyp:
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"F10 Editor     F11 Play"
+t_empty:
+	fdb	pos(9,13)
+	fcb	A_NAME
+	fcc	"No bank loaded"
 	fcb	0
-	fdb	0
-
-t_paneldir:
-	fdb	pos(20,1)
-	fcb	A_HELP
-	fcc	"F6 Internal     F7 Cartridge"
-	fcb	0
-	fdb	pos(21,1)
-	fcb	A_NAV
-	fcc	"Then press a voice button (1-32)."
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"F5 Edit         F8 Function"
-	fcb	0
-	fdb	0
-
-t_dire:
-	fdb	pos(20,1)
-	fcb	A_HELP
-	fcc	"Arrows choose       Enter load"
-	fcb	0
-	fdb	pos(21,1)
-	fcb	A_NAV
-	fcc	"Loading replaces unsaved edits."
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"F2 Store    F3 Bank    F4 Recall"
-	fcb	0
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"F1 Edit        Tab Function"
-	fcb	0
-	fdb	0
-
-t_edkeys:
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"Arrows select    - / = adjust"
-	fcb	0
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"F1 Directory   Tab Function"
-	fcb	0
-	fdb	0
-
-t_fnkeys:
-	fdb	pos(19,2)
+	fdb	pos(11,7)
 	fcb	A_LBL
-	fcc	"F6 Mod Wheel       F7 Foot"
-	fcb	0
-	fdb	pos(20,2)
-	fcb	A_LBL
-	fcc	"F8 Aftertouch      F9 Breath"
-	fcb	0
-	fdb	pos(23,1)
-	fcb	A_HELP
-	fcc	"Up/Down select    - / = adjust"
-	fcb	0
-	fdb	pos(25,1)
-	fcb	A_HELP
-	fcc	"Tab Back"
+	fcc	"[F12] MiSTer OSD / Load bank"
 	fcb	0
 	fdb	0
 
-t_return:
-	fdb	pos(24,2)
-	fcb	A_KEY
-	fcc	"Esc"
-	fcb	0
-	fdb	pos(24,15)
-	fcb	A_NAV
-	fcc	"Return to screen"
-	fcb	0
-	fdb	0
-
-t_switch:
-	fdb	pos(21,2)
-	fcb	A_KEY
-	fcc	"F10"
-	fcb	0
-	fdb	pos(21,15)
-	fcb	A_NAV
-	fcc	"Panel keyboard"
-	fcb	0
-	fdb	pos(22,2)
-	fcb	A_KEY
-	fcc	"F11"
-	fcb	0
-	fdb	pos(22,15)
-	fcb	A_NAV
-	fcc	"Play interface"
-	fcb	0
-	fdb	0
-
-t_values:
-	fdb	pos(4,2)
-	fcb	A_KEY
-	fcc	"ADJUST A VALUE"
-	fcb	0
-	fdb	pos(5,2)
-	fcb	A_KEY
-	fcc	"- / ="
-	fcb	0
-	fdb	pos(5,15)
-	fcb	A_NAV
-	fcc	"Decrease / increase by 1"
-	fcb	0
-	fdb	pos(6,2)
-	fcb	A_KEY
-	fcc	"PgDn / PgUp"
-	fcb	0
-	fdb	pos(6,15)
-	fcb	A_NAV
-	fcc	"Down / up by 10"
-	fcb	0
-	fdb	pos(7,2)
-	fcb	A_KEY
-	fcc	"Home / End"
-	fcb	0
-	fdb	pos(7,15)
-	fcb	A_NAV
-	fcc	"Maximum / minimum"
+t_inserted:
+	fdb	pos(9,10)
+	fcb	A_NAME
+	fcc	"Cartridge available"
 	fcb	0
 	fdb	0
 
 t_dircard:
 	fdb	pos(2,0)
 	fcb	A_HEAD
-	fcc	"  Directory   /   Controls              "
+	fcc	" Voices / Controls          [Esc] Back  "
+	fcb	0
+	fdb	pos(3,0)
+	fcb	A_BAND
+	fcc	"  NAVIGATION                            "
+	fcb	0
+	fdb	pos(10,0)
+	fcb	A_BAND
+	fcc	"  FUNCTION KEYS                         "
 	fcb	0
 	fdb	pos(4,2)
 	fcb	A_KEY
-	fcc	"CHOOSE A VOICE"
+	fcc	"Arrows"
+	fcb	0
+	fdb	pos(4,16)
+	fcb	A_NAV
+	fcc	"Move cursor"
 	fcb	0
 	fdb	pos(5,2)
 	fcb	A_KEY
-	fcc	"Arrows"
+	fcc	"Enter"
 	fcb	0
-	fdb	pos(5,15)
+	fdb	pos(5,16)
 	fcb	A_NAV
-	fcc	"Move the yellow cursor"
+	fcc	"Load selected voice"
 	fcb	0
 	fdb	pos(6,2)
 	fcb	A_KEY
 	fcc	"PgUp / PgDn"
 	fcb	0
-	fdb	pos(6,15)
+	fdb	pos(6,16)
 	fcb	A_NAV
-	fcc	"Switch columns"
+	fcc	"Switch column"
 	fcb	0
 	fdb	pos(7,2)
 	fcb	A_KEY
 	fcc	"Home / End"
 	fcb	0
-	fdb	pos(7,15)
+	fdb	pos(7,16)
 	fcb	A_NAV
 	fcc	"First / last voice"
 	fcb	0
-	fdb	pos(8,2)
+	fdb	pos(11,2)
 	fcb	A_KEY
-	fcc	"F3"
+	fcc	"F1"
 	fcb	0
-	fdb	pos(8,15)
+	fdb	pos(11,16)
 	fcb	A_NAV
-	fcc	"Internal / cartridge"
-	fcb	0
-	fdb	pos(9,2)
-	fcb	A_KEY
-	fcc	"Enter"
-	fcb	0
-	fdb	pos(9,15)
-	fcb	A_NAV
-	fcc	"Load selected voice"
-	fcb	0
-	fdb	pos(10,2)
-	fcb	A_NAV
-	fcc	"Loading replaces unsaved edits."
+	fcc	"Edit"
 	fcb	0
 	fdb	pos(12,2)
 	fcb	A_KEY
-	fcc	"KEEP OR RESTORE EDITS"
+	fcc	"F2"
+	fcb	0
+	fdb	pos(12,16)
+	fcb	A_NAV
+	fcc	"Store in selected slot"
 	fcb	0
 	fdb	pos(13,2)
 	fcb	A_KEY
-	fcc	"F2"
+	fcc	"F3"
 	fcb	0
-	fdb	pos(13,15)
+	fdb	pos(13,16)
 	fcb	A_NAV
-	fcc	"Store in selected slot"
+	fcc	"Internal / Cartridge"
 	fcb	0
 	fdb	pos(14,2)
 	fcb	A_KEY
 	fcc	"F4"
 	fcb	0
-	fdb	pos(14,15)
+	fdb	pos(14,16)
 	fcb	A_NAV
-	fcc	"Recall last edits"
-	fcb	0
-	fdb	pos(15,2)
-	fcb	A_NAV
-	fcc	"Enter confirms. Esc cancels."
-	fcb	0
-	fdb	pos(17,2)
-	fcb	A_KEY
-	fcc	"SWITCH VIEWS"
+	fcc	"Recall last edit"
 	fcb	0
 	fdb	pos(18,2)
 	fcb	A_KEY
-	fcc	"F1"
-	fcb	0
-	fdb	pos(18,15)
-	fcb	A_NAV
-	fcc	"Edit current voice"
-	fcb	0
-	fdb	pos(19,2)
-	fcb	A_KEY
 	fcc	"Tab"
 	fcb	0
-	fdb	pos(19,15)
+	fdb	pos(18,16)
 	fcb	A_NAV
-	fcc	"Function settings"
+	fcc	"Function"
 	fcb	0
 	fdb	0
 
 t_editcard:
 	fdb	pos(2,0)
 	fcb	A_HEAD
-	fcc	"  Voice Edit   /   Controls             "
+	fcc	" Edit / Controls            [Esc] Back  "
 	fcb	0
-	fdb	pos(8,2)
+	fdb	pos(3,0)
+	fcb	A_BAND
+	fcc	"  PARAMETERS                            "
+	fcb	0
+	fdb	pos(10,0)
+	fcb	A_BAND
+	fcc	"  FUNCTION KEYS                         "
+	fcb	0
+	fdb	pos(4,2)
 	fcb	A_KEY
 	fcc	"Arrows"
 	fcb	0
-	fdb	pos(8,15)
+	fdb	pos(4,16)
 	fcb	A_NAV
-	fcc	"Select a parameter"
+	fcc	"Select parameter"
 	fcb	0
-	fdb	pos(10,2)
+	fdb	pos(5,2)
 	fcb	A_KEY
-	fcc	"VOICE"
+	fcc	"- / ="
+	fcb	0
+	fdb	pos(5,16)
+	fcb	A_NAV
+	fcc	"-1 / +1"
+	fcb	0
+	fdb	pos(6,2)
+	fcb	A_KEY
+	fcc	"PgDn / PgUp"
+	fcb	0
+	fdb	pos(6,16)
+	fcb	A_NAV
+	fcc	"-10 / +10"
+	fcb	0
+	fdb	pos(7,2)
+	fcb	A_KEY
+	fcc	"Home / End"
+	fcb	0
+	fdb	pos(7,16)
+	fcb	A_NAV
+	fcc	"Maximum / minimum"
+	fcb	0
+	fdb	pos(8,2)
+	fcb	A_KEY
+	fcc	"Shift + 1-6"
+	fcb	0
+	fdb	pos(8,16)
+	fcb	A_NAV
+	fcc	"Toggle operator"
 	fcb	0
 	fdb	pos(11,2)
 	fcb	A_KEY
-	fcc	"1-6"
+	fcc	"F1"
 	fcb	0
-	fdb	pos(11,15)
+	fdb	pos(11,16)
 	fcb	A_NAV
-	fcc	"Toggle operators 1-6"
+	fcc	"Voices"
 	fcb	0
 	fdb	pos(12,2)
 	fcb	A_KEY
-	fcc	"F5"
-	fcb	0
-	fdb	pos(12,15)
-	fcb	A_NAV
-	fcc	"Name voice. Enter ends."
-	fcb	0
-	fdb	pos(14,2)
-	fcb	A_KEY
-	fcc	"DISPLAY"
-	fcb	0
-	fdb	pos(15,2)
-	fcb	A_KEY
 	fcc	"F2"
 	fcb	0
-	fdb	pos(15,15)
+	fdb	pos(12,16)
 	fcb	A_NAV
-	fcc	"LFO / pitch envelope"
+	fcc	"LFO / Pitch EG"
 	fcb	0
-	fdb	pos(16,2)
+	fdb	pos(13,2)
 	fcb	A_KEY
 	fcc	"F3"
 	fcb	0
-	fdb	pos(16,15)
+	fdb	pos(13,16)
 	fcb	A_NAV
-	fcc	"Envelope / key scaling"
+	fcc	"Envelope / scaling"
 	fcb	0
-	fdb	pos(17,2)
+	fdb	pos(14,2)
 	fcb	A_KEY
 	fcc	"F4"
 	fcb	0
-	fdb	pos(17,15)
+	fdb	pos(14,16)
 	fcb	A_NAV
 	fcc	"Numbers / graphs"
 	fcb	0
+	fdb	pos(15,2)
+	fcb	A_KEY
+	fcc	"F5"
+	fcb	0
+	fdb	pos(15,16)
+	fcb	A_NAV
+	fcc	"Name voice"
+	fcb	0
+	fdb	pos(16,2)
+	fcb	A_KEY
+	fcc	"F6"
+	fcb	0
+	fdb	pos(16,16)
+	fcb	A_NAV
+	fcc	"Halve graph time"
+	fcb	0
+	fdb	pos(17,2)
+	fcb	A_KEY
+	fcc	"F7"
+	fcb	0
+	fdb	pos(17,16)
+	fcb	A_NAV
+	fcc	"Double graph time"
+	fcb	0
 	fdb	pos(18,2)
 	fcb	A_KEY
-	fcc	"T / Y"
+	fcc	"Tab"
 	fcb	0
-	fdb	pos(18,15)
+	fdb	pos(18,16)
 	fcb	A_NAV
-	fcc	"Halve / double time span"
-	fcb	0
-	fdb	pos(20,2)
-	fcb	A_KEY
-	fcc	"F1 / Tab"
-	fcb	0
-	fdb	pos(20,15)
-	fcb	A_NAV
-	fcc	"Directory / Function"
+	fcc	"Function"
 	fcb	0
 	fdb	0
 
 t_funccard:
 	fdb	pos(2,0)
 	fcb	A_HEAD
-	fcc	"  Function   /   Controls               "
+	fcc	" Function / Controls        [Esc] Back  "
 	fcb	0
-	fdb	pos(8,2)
+	fdb	pos(3,0)
+	fcb	A_BAND
+	fcc	"  PARAMETERS                            "
+	fcb	0
+	fdb	pos(10,0)
+	fcb	A_BAND
+	fcc	"  FUNCTION KEYS                         "
+	fcb	0
+	fdb	pos(4,2)
 	fcb	A_KEY
 	fcc	"Up / Down"
 	fcb	0
-	fdb	pos(8,15)
+	fdb	pos(4,16)
 	fcb	A_NAV
-	fcc	"Select a setting"
+	fcc	"Select parameter"
 	fcb	0
-	fdb	pos(10,2)
+	fdb	pos(5,2)
 	fcb	A_KEY
-	fcc	"CONTROLLERS"
+	fcc	"- / ="
+	fcb	0
+	fdb	pos(5,16)
+	fcb	A_NAV
+	fcc	"-1 / +1"
+	fcb	0
+	fdb	pos(6,2)
+	fcb	A_KEY
+	fcc	"PgDn / PgUp"
+	fcb	0
+	fdb	pos(6,16)
+	fcb	A_NAV
+	fcc	"-10 / +10"
+	fcb	0
+	fdb	pos(7,2)
+	fcb	A_KEY
+	fcc	"Home / End"
+	fcb	0
+	fdb	pos(7,16)
+	fcb	A_NAV
+	fcc	"Maximum / minimum"
 	fcb	0
 	fdb	pos(11,2)
 	fcb	A_KEY
-	fcc	"F6"
-	fcb	0
-	fdb	pos(11,15)
-	fcb	A_NAV
-	fcc	"Mod wheel"
+	fcc	"F1"
 	fcb	0
 	fdb	pos(12,2)
 	fcb	A_KEY
-	fcc	"F7"
+	fcc	"F6"
 	fcb	0
-	fdb	pos(12,15)
+	fdb	pos(12,16)
 	fcb	A_NAV
-	fcc	"Foot controller"
+	fcc	"Mod wheel"
 	fcb	0
 	fdb	pos(13,2)
 	fcb	A_KEY
-	fcc	"F8"
+	fcc	"F7"
 	fcb	0
-	fdb	pos(13,15)
+	fdb	pos(13,16)
 	fcb	A_NAV
-	fcc	"Channel aftertouch"
+	fcc	"Foot controller"
 	fcb	0
 	fdb	pos(14,2)
 	fcb	A_KEY
+	fcc	"F8"
+	fcb	0
+	fdb	pos(14,16)
+	fcb	A_NAV
+	fcc	"Aftertouch"
+	fcb	0
+	fdb	pos(15,2)
+	fcb	A_KEY
 	fcc	"F9"
 	fcb	0
-	fdb	pos(14,15)
+	fdb	pos(15,16)
 	fcb	A_NAV
 	fcc	"Breath controller"
 	fcb	0
 	fdb	pos(16,2)
-	fcb	A_NAV
-	fcc	"Repeat the key for general settings."
+	fcb	A_KEY
+	fcc	"Same F6-F9"
 	fcb	0
-	fdb	pos(17,2)
+	fdb	pos(16,16)
 	fcb	A_NAV
-	fcc	"Range sets the amount. Pitch, level"
+	fcc	"General settings"
 	fcb	0
 	fdb	pos(18,2)
-	fcb	A_NAV
-	fcc	"and EG bias switch on or off."
-	fcb	0
-	fdb	pos(20,2)
 	fcb	A_KEY
 	fcc	"Tab"
 	fcb	0
-	fdb	pos(20,15)
+	fdb	0
+
+t_fromvoices:
+	fdb	pos(11,16)
 	fcb	A_NAV
-	fcc	"Previous page"
+	fcc	"Edit"
+	fcb	0
+	fdb	pos(18,16)
+	fcb	A_NAV
+	fcc	"Voices"
+	fcb	0
+	fdb	0
+
+t_fromedit:
+	fdb	pos(11,16)
+	fcb	A_NAV
+	fcc	"Voices"
+	fcb	0
+	fdb	pos(18,16)
+	fcb	A_NAV
+	fcc	"Edit"
 	fcb	0
 	fdb	0
 
 t_panelcard:
 	fdb	pos(2,0)
 	fcb	A_HEAD
-	fcc	"  DX7 Panel   /   Controls              "
+	fcc	" DX7 Panel / Controls       [Esc] Back  "
 	fcb	0
 	fdb	pos(4,2)
 	fcb	A_KEY
@@ -3919,32 +3951,16 @@ t_panelcard:
 	fcb	A_NAV
 	fcc	"Hold to move slider"
 	fcb	0
-	fdb	pos(21,2)
-	fcb	A_KEY
-	fcc	"F10"
-	fcb	0
-	fdb	pos(21,15)
-	fcb	A_NAV
-	fcc	"Editor keyboard"
-	fcb	0
-	fdb	pos(22,2)
-	fcb	A_KEY
-	fcc	"F11"
-	fcb	0
-	fdb	pos(22,15)
-	fcb	A_NAV
-	fcc	"Play interface"
-	fcb	0
 	fdb	0
 
 t_dir:
 	fdb	pos(2,0)
-	fcb	A_HEAD
-	fcc	"Directory           "
+	fcb	A_BAND
+	fcc	" Voices /                   "
 	fcb	0
-	fdb	pos(2,20)
-	fcb	A_BAR
-	fcc	"         Midi Ch=   "
+	fdb	pos(2,28)
+	fcb	$F1
+	fcc	" MIDI Ch    "
 	fcb	0
 	fdb	0
 
@@ -3976,12 +3992,6 @@ t_pgraph:
 	fcc	"EG"
 	fcb	0
 	fdb	0
-t_time:
-	fdb	pos(7,20)
-	fcb	A_LBL
-	fcc	"T/Y Width"
-	fcb	0
-	fdb	0
 s_times:
 	fcc	"0.5 s"
 	fcb	0
@@ -4007,31 +4017,27 @@ t_func:
 	fcb	0
 	fdb	pos(5,2)
 	fcb	A_LBL
-	fcc	"2  Poly/Mono"
+	fcc	"Poly/Mono"
 	fcb	0
 	fdb	pos(7,2)
 	fcb	A_LBL
-	fcc	"3  Pitch Bend Range"
+	fcc	"Pitch Bend Range"
 	fcb	0
 	fdb	pos(9,2)
 	fcb	A_LBL
-	fcc	"4  Pitch Bend Step"
+	fcc	"Pitch Bend Step"
 	fcb	0
 	fdb	pos(11,2)
 	fcb	A_LBL
-	fcc	"5  Portamento Mode"
+	fcc	"Portamento Mode"
 	fcb	0
 	fdb	pos(13,2)
 	fcb	A_LBL
-	fcc	"6  Glissando"
+	fcc	"Glissando"
 	fcb	0
 	fdb	pos(15,2)
 	fcb	A_LBL
-	fcc	"7  Portamento Time"
-	fcb	0
-	fdb	pos(17,2)
-	fcb	A_LBL
-	fcc	"2-7 are DX7 panel button numbers"
+	fcc	"Portamento Time"
 	fcb	0
 	fdb	0
 

@@ -6,14 +6,14 @@
 // while held, no faster than the editor can press the DX7's buttons.
 //
 // joy follows CONF_STR's J1 line: 0-3 right, left, down, up, then
-//   4 A       load the voice (Directory) or +1     $91, editor.asm decides
+//   4 A       load the voice (Voices) or +1     $91, editor.asm decides
 //   5 B       -1                                   - key
 //   6 X       next view of the page                $92, editor.asm decides
 //   7 Y       LFO / Pitch EG                       F2
 //   8 L       -10                                  Page Down
 //   9 R       +10                                  Page Up
 //   10 Select Function                             Tab
-//   11 Start  Directory / Edit                     F1
+//   11 Start  Voices / Edit                     F1
 //
 // valid stays up until the editor answers with take; code may change
 // before that and belongs to the clock with take.

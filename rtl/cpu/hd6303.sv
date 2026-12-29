@@ -42,6 +42,10 @@ module hd6303 #(
 	output logic [4:0]  p2_ddr,
 	output wire         sci_rx_full, // unread byte in the receive data register
 
+	// Optional board-side substitute for an internal RAM byte.
+	input  logic        ram_override,
+	input  logic [7:0]  ram_value,
+	output logic [7:0]  dbg_a,
 	output logic [15:0] dbg_pc,      // address of the current op code
 	output logic        dbg_fetch    // current cycle ends an instruction
 );
@@ -168,6 +172,7 @@ module hd6303 #(
 	assign p1_out = p1;
 	assign p1_ddr = ddr1;
 	assign p2_ddr = ddr2;
+	assign dbg_a = a;
 	assign dbg_pc = opc;
 	assign dbg_fetch = !idle && u_last;
 
@@ -196,7 +201,7 @@ module hd6303 #(
 	always_comb begin
 		int_rd = 8'hFF;
 		if (int_ram)
-			int_rd = ram[addr[6:0]];
+			int_rd = ram_override ? ram_value : ram[addr[6:0]];
 		else case (addr[4:0])
 			5'h02: int_rd = (p1 & ddr1) | (p1_in & ~ddr1);
 			5'h03: int_rd = {MODE, (p2 & ddr2) | (p2_in & ~ddr2)};

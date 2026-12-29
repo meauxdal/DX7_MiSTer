@@ -13,7 +13,7 @@
   peg      the pitch EG's graph against the firmware's rules, 0.5 to 2 s
   pegslow  the same, 4 to 16 s
   played   the same graph against a note that Yamaha v1.8 plays
-  keys     F4, T, Y, the readout and editing with graphs, against v1.8
+  keys     F4, F6, F7, the readout and editing with graphs, against v1.8
   pitchkeys  the same for the pitch EG's graph
 
 diagram, eg, peg and pegslow need no firmware: the editor runs on a made-up RAM.
@@ -216,12 +216,12 @@ def check_eg():
              [99, 99, 99, 99, 0, 99, 50, 0, 7],   # silent attack
              [0, 0, 0, 0, 99, 0, 99, 0, 0],
              [40, 50, 60, 45, 70, 70, 20, 20, 5]]  # equal levels, L4 > 0
-    tap(b, ed, "T")
-    tap(b, ed, "T")
+    tap(b, ed, "F6")
+    tap(b, ed, "F6")
     worst = compared = skipped = 0
     for scale in range(6):
         if scale:
-            tap(b, ed, "Y")
+            tap(b, ed, "F7")
         seconds = .5 * 2 ** scale
         sets = fixed if scale in (0, 2) else [
             [rnd.randrange(100) for _ in range(8)] + [rnd.randrange(8)]
@@ -248,7 +248,7 @@ def check_eg():
                                     "\n".join(px))
                 worst = max(worst, abs(got[x][1] - want[x][1]))
     for _ in range(2):                          # stays at 16 s
-        tap(b, ed, "Y")
+        tap(b, ed, "F7")
     assert "16 s" in ed.text().splitlines()[7]
     assert compared > 2 * skipped, (compared, skipped)
     print("PASS: envelope graphs follow the EGS model from 0.5 to 16 s (%d, "
@@ -368,11 +368,11 @@ def check_peg(scales=range(3)):
     run(b, ed, .1)
     tap(b, ed, "F4")
     for _ in range(abs(scales[0] - 2)):         # 2 s at first
-        tap(b, ed, "T" if scales[0] < 2 else "Y")
+        tap(b, ed, "F6" if scales[0] < 2 else "F7")
     rnd = random.Random(3 + scales[0])
     for scale in scales:
         if scale != scales[0]:
-            tap(b, ed, "Y")
+            tap(b, ed, "F7")
         seconds = .5 * 2 ** scale
         sets = [((255, 255, 255, 255), (128, 128, 128, 128)),
                 ((255, 255, 255, 255), (255, 0, 255, 0)),
@@ -390,11 +390,11 @@ def check_peg(scales=range(3)):
     tap(b, ed, "F3")
     run(b, ed, .4)
     compare_peg(ed, pitch_envelope(rates, levels, seconds), "scaling")
-    assert "T/Y Width" in ed.text().splitlines()[7]
+    assert "Width" in ed.text().splitlines()[7]
     tap(b, ed, "F2")
     run(b, ed, .4)
     assert not any("#" in p for p in peg_graph(ed))
-    assert "T/Y Width" not in ed.text().splitlines()[7]
+    assert "Width" not in ed.text().splitlines()[7]
     assert "Wave" in ed.text().splitlines()[3]
     print("PASS: pitch EG graphs follow v1.8's rules, %g to %g s"
           % (.5 * 2 ** scales[0], seconds))
@@ -508,7 +508,7 @@ def check_keys():
         "#" in p for p in graph(t.ed, op))
     t.key("F4", .3)
     t.key("F1", .3)
-    assert not any(t.ed.bmp), "no graphics in the Directory"
+    assert not any(t.ed.bmp), "no graphics in Voices"
     print("PASS: F4, readout, editing with graphs, F3, page change")
 
 
@@ -522,33 +522,37 @@ def check_hints():
     def flip(title, text):
         tap(b, ed, "ESC")
         screen = rows()
-        assert title + "   /   Controls" in screen[2], screen
-        assert text in ed.text() and "Return to screen" in screen[24]
+        assert title + " / Controls" in screen[2], screen
+        assert text in ed.text() and "[Esc] Back" in screen[2]
         assert not any(ed.bmp)
         tap(b, ed, "F1")
         assert screen == rows()
         tap(b, ed, "ESC")
         return rows()
 
-    assert "Esc Help" in rows()[25]
+    assert "[Esc] Controls" in rows()[25]
     tap(b, ed, "F4")
     screen = rows()
-    assert "T/Y Width" in screen[7]
-    assert flip("Voice Edit", "Maximum / minimum") == screen
+    assert "Width" in screen[7] and "2 s" in screen[7]
+    tap(b, ed, "F6")
+    assert "1 s" in rows()[7]
+    tap(b, ed, "F7")
+    assert "2 s" in rows()[7]
+    assert flip("Edit", "Maximum / minimum") == screen
     ed.keys_on = False
     screen = rows()
     assert "Width" in screen[7] and "T/Y" not in screen[7]
-    assert "F10 Editor" in screen[25]
+    assert "Panel" in screen[1]
     assert flip("DX7 Panel", "F1 + button") == screen
     ed.keys_on = True
     tap(b, ed, "F3")
     assert "Width" not in rows()[7]
     tap(b, ed, "F2")
-    assert "T/Y Width" in rows()[7]
+    assert "Width" in rows()[7]
     tap(b, ed, "TAB")
     screen = rows()
-    assert "F6 Mod Wheel" in screen[19] and "Tab Back" in screen[25]
-    assert flip("Function", "Channel aftertouch") == screen
+    assert "[Esc] Controls" in screen[25]
+    assert flip("Function", "Aftertouch") == screen
     tap(b, ed, "F6")
     assert flip("Function", "Breath controller")[2].startswith("Mod Wheel")
     print("PASS: Esc cards follow view and keyboard, preserve graphs and controller")

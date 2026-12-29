@@ -17,19 +17,21 @@
 //                foreground colour << 4 | background colour, MSX palette)
 //   $5000        read: bit 0 vertical blank, bit 1 firmware loaded,
 //                bit 2 the PC keyboard drives the editor (not the panel),
-//                bit 3 a cartridge is in the slot, bit 4 bank rejected
+//                bit 3 a cartridge is in the slot, bit 4 bank rejected,
+//                bit 5 internal bank available, bit 6 manual import
 //                write: border colour (low 4 bits)
 //   $5001/$5002  read: the left / right LED digit segments (active low,
 //                bit 0 = a ... bit 6 = g, bit 7 = dp)
 //   $5003        read: last PC key (PS/2 set 2 code) or joypad code
 //                (dx7_pad.sv)
 //   $5004        read: bit 0 extended (E0) code, bit 1 pressed (0 =
-//                released), bit 7 a key event is waiting
+//                released), bit 2 Shift, bit 7 a key event is waiting
 //                write: anything clears bit 7
 //   $5005        write: bit 0 reference card open
 //   $5006        write: press (bit 7 = 1) or release (bit 7 = 0) panel
 //                switch n (bits 5-0, as dx7_panel_kbd: code $50 + n)
 //   $5007        read/write: panel data entry slider (ADC channel 0)
+//   $5008        write: bit 0 name entry, bit 1 monitor, bit 2 piano
 //   $6000-$6FFF  the cartridge, read only
 //   $8000-$9FFF  write: graphics laid over the screen. Pixel row p (0-7)
 //                of cell n (0-1023) at $8000 + 8n + p, bit 5 = left
@@ -64,7 +66,8 @@ module dx7_editor #(
 	// PC keyboard (hps_io ps2_key) while key_en, and the panel switches
 	// the editor presses (ORed with dx7_panel_kbd's)
 	input  logic [10:0] key,
-	input  logic        key_en,
+	input  logic        key_en, consume, shifted, bank_present, bank_loaded,
+	output logic        naming, voices, piano,
 	output logic [47:0] sw_inj,
 	output logic        card_open,
 	input  logic [7:0]  slider,
@@ -96,7 +99,7 @@ module dx7_editor #(
 		.irq1(1'b0), .nmi(1'b0),
 		.p1_in(8'hFF), .p1_out(), .p1_ddr(),
 		.p2_in(5'h1F), .p2_out(), .p2_ddr(),
-		.dbg_pc(), .dbg_fetch()
+		.ram_override(1'b0), .ram_value(8'd0), .dbg_a(), .dbg_pc(), .dbg_fetch()
 	);
 
 	// --------------------------------------------------------- decode
@@ -174,13 +177,13 @@ module dx7_editor #(
 
 	// key event latch: the program polls it often enough for typing
 	logic       key_t, kev_v;
-	logic [9:0] kev;
+	logic [10:0] kev;
 	// Esc reaches either owner. Ignore typematic and keep a short tap
 	// latched across the longer screen redraws.
 	logic       esc_down;
 	wire        esc = key[8:0] == 9'h076;
 	wire        key_new = key_t != key[10] &&
-	                      (esc ? key[9] && !esc_down : key_en && !card_open);
+	                      (esc ? key[9] && !esc_down : key_en && !card_open && !consume && key[9]);
 	wire        key_ack = wr && sel_io && addr[3:0] == 4'd4;
 	assign pad_take = pad_valid && !kev_v && !key_new && !key_ack && !reset;
 	always_ff @(posedge clk) begin
@@ -190,12 +193,12 @@ module dx7_editor #(
 		if (reset)
 			kev_v <= 1'b0;
 		else if (key_new) begin
-			kev   <= key[9:0];
+			kev   <= {shifted, key[9:0]};
 			kev_v <= 1'b1;
 		end else if (key_ack)
 			kev_v <= 1'b0;
 		else if (pad_take) begin
-			kev   <= {1'b1, pad_code};
+			kev   <= {2'b01, pad_code};
 			kev_v <= 1'b1;
 		end
 	end
@@ -209,18 +212,20 @@ module dx7_editor #(
 	assign slider_wr = wr && sel_io && addr[3:0] == 4'd7;
 	assign slider_data = dout;
 	always_ff @(posedge clk)
-		if (reset) card_open <= 0;
+		if (reset) {piano, voices, naming, card_open} <= 0;
+		else if (wr && sel_io && addr[3:0] == 4'd8)
+			{piano, voices, naming} <= dout[2:0];
 		else if (wr && sel_io && addr[3:0] == 4'd5) card_open <= dout[0];
 
 	logic [7:0] io_q;
 	always_comb
 		case (addr[3:0])
-			4'd0:    io_q = {3'd0, bank_error, cart_in, key_en, rom_ok, vblank};
+			4'd0:    io_q = {1'b0, bank_loaded, bank_present, bank_error, cart_in, key_en, rom_ok, vblank};
 			4'd1:    io_q = led_l;
 			4'd2:    io_q = led_r;
 			4'd7:    io_q = slider;
 			4'd3:    io_q = kev[7:0];
-			4'd4:    io_q = {kev_v, 5'd0, kev[9], kev[8]};
+			4'd4:    io_q = {kev_v, 4'd0, kev[10], kev[9], kev[8]};
 			default: io_q = 8'hFF;
 		endcase
 

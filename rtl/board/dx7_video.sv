@@ -26,7 +26,7 @@
 
 module dx7_video (
 	input  logic        clk,              // 50 MHz
-	input  logic        tv15k,
+	input  logic        tv15k, piano,
 	output logic        ce_pix,
 	output wire [9:0]   x, y,
 	output logic        hs, vs, de,
@@ -90,8 +90,11 @@ module dx7_video (
 	localparam [9:0] GX = 10'd80, GY = 10'd32;     // grid origin
 	localparam [5:0] LCD_C0 = 6'd12;               // LCD in cells 12-27
 
-	wire [9:0] gx = x - GX, gy = y - GY;
-	wire in_grid  = x >= GX && gx < 10'd480 && y >= GY && gy < 10'd416;
+	// The reference card gives its two sections extra leading.
+	wire [9:0] gx = x - GX;
+	wire [9:0] gy = piano && y >= 80 && y < 88 ? 10'd144 : y - GY - (!piano || y < 80 ? 10'd0 :
+	                           y < 184 ? 10'd8 : 10'd4);
+	wire in_grid  = x >= GX && gx < 10'd480 && y >= GY && y < 10'd448;
 	wire [5:0] col = 6'(gx / 10'd12);              // 0-39
 	wire [2:0] gpx = 3'((gx % 10'd12) >> 1);       // glyph column 0-5
 	wire [4:0] row = gy[8:4];                      // 0-25
@@ -200,8 +203,8 @@ module dx7_video (
 	function automatic logic [23:0] msx(input logic [3:0] c);
 		case (c)
 			4'h0, 4'h1: msx = 24'h000000;   // transparent, black
-			4'h2: msx = 24'h21C842;         // medium green
-			4'h3: msx = 24'h5EDC78;         // light green
+			4'h2: msx = 24'h00BF92;         // membrane green
+			4'h3: msx = 24'hF6B938;         // amber
 			4'h4: msx = 24'h5455ED;         // dark blue
 			4'h5: msx = 24'h7D76FC;         // light blue
 			4'h6: msx = 24'hD4524D;         // dark red

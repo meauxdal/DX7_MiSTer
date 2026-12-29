@@ -103,6 +103,9 @@ module dx7_main (
 	output logic [7:0]  snd_d,
 	output logic [2:0]  volume,
 
+	input  logic [1:0]  protect,
+	output logic [6:0]  velocity,
+	output logic        sustain,
 	output logic [15:0] dbg_pc
 );
 	// ------------------------------------------------------------ CPU
@@ -114,6 +117,68 @@ module dx7_main (
 	logic        ready_n, busy;
 	logic [7:0]  sub_data;
 
+	// v1.8 stores CC64 and the physical pedal in the same bit of $83.
+	// Track the two handlers separately so neither releases the other.
+	logic [7:0] acc, ram_value;
+	logic ram_override, midi_hold, local_hold, porta;
+	assign sustain = midi_hold || local_hold;
+
+	// Timed contacts use Yamaha's MIDI_TX_NOTE_ON curve.
+	function automatic [6:0] local_velocity(input logic [4:0] index);
+		if (index < 8) return 7'd127 - 7'(index * 9);
+		if (index < 16) return 7'd92 - {index, 2'b00};
+		return 7'd47 - {2'd0,index};
+	endfunction
+
+	always_ff @(posedge clk) begin
+		if (reset) begin
+			velocity <= 0;
+			midi_hold <= 0;
+			local_hold <= 0;
+			porta <= 0;
+		end else if (ce_e) begin
+			// Accepted note-on before quantisation and CC64 before
+			// the shared CC64/65 store. Zero note-ons skip EC10.
+			if (dbg_pc == 16'hEC10) velocity <= acc[6:0];
+			if (dbg_pc == 16'hECA4) midi_hold <= |acc;
+			if (!rw && !ext) begin
+				if (addr == 16'h0082 && dbg_pc == 16'hC907 && |dout)
+					velocity <= local_velocity(dout[6:2]);
+				if (addr == 16'h0083) begin
+					porta <= dout[1];
+					if (dbg_pc == 16'hC88E || dbg_pc == 16'hC895 || dbg_pc == 16'hC706)
+						local_hold <= dout[0];
+				end
+			end
+		end
+	end
+
+	// Front-panel changes are temporary. Ignore the boot-time RAM clear
+	// and default locks, but honour the actual v1.8 settings handlers.
+	logic [1:0] locks, last_protect;
+	logic sys_info;
+	always_ff @(posedge clk) begin
+		last_protect <= protect;
+		if (reset || last_protect != protect) begin
+			locks <= protect;
+			sys_info <= 1;
+		end else if (ce_e && !rw && !ext) begin
+			if (addr == 16'h0088 && dbg_pc == 16'hD27D) locks <= dout[7:6];
+			if (addr == 16'h00F8 && (dbg_pc == 16'hD0EF || dbg_pc == 16'hD0F4))
+				sys_info <= dout[0];
+		end
+	end
+
+	always_comb begin
+		ram_override = 1;
+		case (addr)
+			16'h0083: ram_value = {6'b0, porta, sustain};
+			16'h0088: ram_value = {locks, 6'b0};
+			16'h00F8: ram_value = {7'd0, sys_info};
+			default: begin ram_override = 0; ram_value = 0; end
+		endcase
+	end
+
 	hd6303 u_cpu (
 		.clk(clk), .reset(reset), .ce(ce_e),
 		.addr(addr), .rw(rw), .dout(dout), .din(din), .ext(ext),
@@ -121,6 +186,7 @@ module dx7_main (
 		.p1_in(sub_data), .p1_out(p1_out), .p1_ddr(p1_ddr),
 		.p2_in(p2_in), .p2_out(p2_out), .p2_ddr(p2_ddr),
 		.sci_rx_full(midi_rx_full),
+		.ram_override(ram_override), .ram_value(ram_value), .dbg_a(acc),
 		.dbg_pc(dbg_pc), .dbg_fetch()
 	);
 

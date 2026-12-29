@@ -24,15 +24,16 @@ module dx7_boot_bank (
 	output logic        rejected,
 	output logic        busy,
 	output logic        ram_we,
-	output logic [11:0] ram_addr,
+	output logic [12:0] ram_addr,
 	output logic [7:0]  ram_data
 );
-	typedef enum logic [2:0] {IDLE, RECEIVE, READY, PREFETCH, COPY} state_t;
+	typedef enum logic [2:0] {IDLE, RECEIVE, READY, PREFETCH, COPY, SELECT_FIRST} state_t;
 	state_t state = IDLE;
 	logic        valid, is_raw, at_launch;
 	logic [13:0] received;
 	logic [6:0]  sum;
 	logic [11:0] copy_addr;
+	logic [7:0] bank_q;
 
 	wire [13:0] limit = is_raw ? 14'd8192 : 14'd4104;
 	wire complete = received == limit || (is_raw && received == 14'd4096);
@@ -45,14 +46,26 @@ module dx7_boot_bank (
 	// Wait for saved options before reporting a bad startup file.
 	assign rejected = state == READY && !dl && !launch && (!at_launch || reload)
 	                  && !(valid && complete);
-	assign busy = state == PREFETCH || state == COPY;
-	assign ram_we = state == COPY;
-	assign ram_addr = copy_addr;
+	assign busy = state == PREFETCH || state == COPY || state == SELECT_FIRST;
+	assign ram_we = state == COPY || state == SELECT_FIRST;
+	assign ram_data = state == COPY ? bank_q : 8'd0;
+	// Manual loads only. v1.8 otherwise restores the prior program or
+	// modified edit buffer on reset. Preserve Last bank startup selection.
+	always_comb begin
+		ram_addr = {1'b0, copy_addr};
+		if (state == SELECT_FIRST) case (copy_addr[2:0])
+			0: ram_addr = 13'h109D; // program
+			1: ram_addr = 13'h10A1; // play mode
+			2: ram_addr = 13'h10A4; // internal selection
+			3: ram_addr = 13'h10A5; // unmodified
+			default: ram_addr = 13'h10AF; // internal source
+		endcase
+	end
 
 	always_ff @(posedge clk) begin
 		if (state == RECEIVE && valid && dl && wr && payload)
 			bank[payload_addr] <= data;
-		ram_data <= bank[read_addr];
+		bank_q <= bank[read_addr];
 	end
 
 	always_ff @(posedge clk) begin
@@ -96,7 +109,11 @@ module dx7_boot_bank (
 			PREFETCH: if (!hold) state <= COPY;
 			COPY: begin
 				copy_addr <= copy_addr + 12'd1;
-				if (&copy_addr) state <= IDLE;
+				if (&copy_addr) state <= at_launch ? IDLE : SELECT_FIRST;
+			end
+			SELECT_FIRST: begin
+				copy_addr <= copy_addr + 12'd1;
+				if (copy_addr == 4) state <= IDLE;
 			end
 			default: state <= IDLE;
 		endcase

@@ -1,217 +1,160 @@
 // Copyright (C) 2026 Elle Ball
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Adapted from the original port's dx7_display. Share the editor raster
-// and use its synchronous read-only RAM port while the editor is reset.
+// Performance strip and reference piano. The three pixel stages match
+// dx7_video, including the doubled logical scanlines in 15 kHz mode.
 module dx7_play_display (
-	input logic clk, ce,
+	input logic clk, ce, voices, piano, midi_act, sustain,
 	input logic [9:0] x, y,
 	input logic [15:0] gate,
-	input logic midi_act, rom_ok, bank_error, card,
+	input logic [24:0] pressed,
+	input logic [6:0] velocity,
 	input logic signed [2:0] octave,
-	output logic [12:0] addr,
-	input logic [7:0] q,
-	output logic [4:0] cur_prog,
-	output logic need_int,
+	input logic ram_we,
+	input logic [12:0] ram_a,
+	input logic [7:0] ram_d,
+	output logic overlay,
 	output logic [23:0] rgb
 );
-	wire [5:0] col = x[9:4];
-	wire [4:0] row = y[8:4];
-	wire [2:0] px = x[3:1], py = y[3:1];
-
-	// Read the v1.8 edit buffer and status bytes in horizontal blank.
-	// Outside blank the port serves one name character per pixel.
+	// Observe both firmware and restore writes without stealing the
+	// Editor's read port. v1.8 stores controller values doubled.
 	logic [4:0] algorithm;
 	logic [2:0] feedback;
-	logic [3:0] channel;
 	logic [6:0] bend, wheel, foot, breath, pressure;
-	logic sustain, editing, cartridge;
-	assign need_int = editing || cartridge;
-	logic [12:0] name_addr0;
-	always_ff @(posedge clk) if (ce) begin
-		addr <= name_addr0;
-		case (x)
-			640: addr <= 13'h109D;
-			641: begin cur_prog <= q[4:0]; addr <= 13'h1086; end
-			642: begin algorithm <= q[4:0]; addr <= 13'h1087; end
-			643: begin feedback <= q[2:0]; addr <= 13'h1573; end
-			644: begin channel <= q[3:0]; addr <= 13'h1F83; end
-			645: begin sustain <= q[0]; addr <= 13'h10A1; end
-			646: begin editing <= |q; addr <= 13'h10AF; end
-			// v1.8 doubles incoming MIDI values before storing them.
-			647: begin cartridge <= |q; addr <= 13'h132A; end
-			648: begin bend <= q[7:1]; addr <= 13'h1337; end
-			649: begin wheel <= q[7:1]; addr <= 13'h1339; end
-			650: begin foot <= q[7:1]; addr <= 13'h133B; end
-			651: begin breath <= q[7:1]; addr <= 13'h133D; end
-			652: pressure <= q[7:1];
-			default: ;
+	always_ff @(posedge clk) if (ram_we) case (ram_a)
+		13'h1086: algorithm <= ram_d[4:0];
+		13'h1087: feedback <= ram_d[2:0];
+		13'h132A: bend <= ram_d[7:1];
+		13'h1337: wheel <= ram_d[7:1];
+		13'h1339: foot <= ram_d[7:1];
+		13'h133B: breath <= ram_d[7:1];
+		13'h133D: pressure <= ram_d[7:1];
+		default: ;
+	endcase
+
+	localparam [23:0] BLACK=0, WHITE=24'hFFFFFF, GREEN=24'h00BF92,
+		AMBER=24'hF6B938, NAVY=24'h101030, DIM=24'h42466B, CYAN=24'h42EBF5;
+	wire [7:0] u = 8'((x - 10'd80) >> 1);
+	wire [7:0] v = 8'((y - 10'd32) >> 1);
+	wire grid = x >= 80 && x < 560 && y >= 32 && y < 448;
+	wire [5:0] col = 6'(u / 6);
+	wire [7:0] alg = {3'd0,algorithm} + 8'd1;
+	wire [7:0] vel = {1'b0,velocity};
+	wire [7:0] oct = octave < 0 ? "1" : "0" + {5'd0,octave};
+	wire [15:0] octave_text = {octave < 0 ? 8'h2D : 8'h2B, oct};
+	wire [23:0] vel_text = velocity == 0 ? "---" :
+		{8'd48 + vel/8'd100,8'd48 + vel/8'd10%8'd10,8'd48 + vel%8'd10};
+	logic [319:0] line_text;
+	logic [7:0] ch, dy;
+	logic [2:0] px;
+	logic [23:0] fg, bg;
+	logic show;
+	wire [7:0] gate_x = u - 48;
+	wire [7:0] meter_x = u >= 132 ? u - 174 : u - 48;
+	wire [6:0] level = v < 182 ? (u >= 132 ? foot : wheel) : (u >= 132 ? pressure : breath);
+	wire [7:0] bend_x = 8'((bend * 3)/4);
+	wire [7:0] key_x = u - 8;
+	wire [3:0] white = 4'(key_x / 15);
+	wire [3:0] offset = 4'(key_x % 15);
+	wire [3:0] boundary = white + (offset >= 10 ? 4'd1 : 4'd0);
+	localparam [119:0] WHITES = "ZXCVBNM,WERTYUI"; // shared C is drawn separately
+	localparam [127:0] BLACKS = " SD GHJ 23 567  ";
+	function automatic [4:0] pitch(input logic [3:0] n);
+		case (n)
+			0: return 0; 1: return 2; 2: return 4; 3: return 5;
+			4: return 7; 5: return 9; 6: return 11; 7: return 12;
+			8: return 14; 9: return 16; 10: return 17; 11: return 19;
+			12: return 21; 13: return 23; default: return 24;
 		endcase
-	end
-
-	// ------------------------------------------------------- text helpers
-	function automatic logic [7:0] dig(input logic [3:0] d);
-		return 8'h30 + {4'd0, d};
 	endfunction
-
-	function automatic logic [15:0] dec2(input logic [6:0] n);
-		logic [3:0] t;
-		t = (n >= 90) ? 9 : (n >= 80) ? 8 : (n >= 70) ? 7 : (n >= 60) ? 6 :
-		    (n >= 50) ? 5 : (n >= 40) ? 4 : (n >= 30) ? 3 : (n >= 20) ? 2 :
-		    (n >= 10) ? 1 : 0;
-		return {dig(t), dig(4'(n - 7'(t) * 7'd10))};
-	endfunction
-
-	// 40-character row strings; col 0 is the leftmost character
-	function automatic logic [7:0] sat(input logic [319:0] s, input logic [5:0] c);
-		return s[8 * (39 - c) +: 8];
-	endfunction
-
-	localparam logic [319:0] ROW1  = "  DX7 FM SYNTHESIZER                    ";
-	localparam logic [319:0] ROW3  = "  VOICE    :                            ";
-	localparam logic [319:0] ROW4  = "  ALGORITHM    FEEDBACK    MIDI CH      ";
-	localparam logic [319:0] ROW23 = "  VOICES                                ";
-	localparam logic [319:0] ROW24 = "  PB     MW     FC     BC     AT        ";
-	localparam logic [319:0] ROW25 = "  MIDI      SUSTAIN      OCTAVE         ";
-	localparam logic [319:0] ROW28 = "  LEFT/RIGHT VOICE    UP/DOWN OCTAVE    ";
-	localparam logic [319:0] ROW29 = "  F11 PANEL/EDITOR          ESC HELP    ";
-
-	localparam logic [319:0] REJECTED = "  BANK REJECTED - VOICES UNCHANGED      ";
-	localparam logic [319:0] READY = "  BANK  INTERNAL                        ";
-	localparam logic [319:0] MISSING = "  CHECK BOOT0.ROM AND BOOT1.ROM         ";
-
-	// ---------------------------------------------------------- stage P0
-	logic [7:0] ch0;
-	logic       name0, hi0, dim0, title0;
-	logic [4:0] lv;          // bank-list voice for this cell
-	logic [5:0] lc;          // column within the list entry
-	logic [15:0] d_lv, d_prog, d_alg, d_ch;
-	logic [6:0] controller;
-	logic [23:0] digits;
+	wire [7:0] black_label = BLACKS[(15-boundary)*8 +: 8];
+	wire black_key = (offset < 4 || offset >= 10) && black_label != " " && v < 190;
 
 	always_comb begin
-		ch0    = 8'h20;
-		name0  = 1'b0;
-		hi0    = 1'b0;
-		dim0   = 1'b0;
-		title0 = 1'b0;
-		lv     = 5'd0;
-		lc     = 6'd0;
-		name_addr0 = '0;
-		d_prog   = dec2(7'(cur_prog) + 7'd1);
-		d_alg    = dec2(7'(algorithm) + 7'd1);
-		d_ch     = dec2(7'(channel) + 7'd1);
-		d_lv     = 16'h2020;
-		controller = col < 12 ? bend : col < 19 ? wheel : col < 26 ? foot :
-		             col < 33 ? breath : pressure;
-		digits = controller >= 100 ? {"1", dec2(controller - 7'd100)} :
-		                             {"0", dec2(controller)};
-
-		// Leave voice, gates and live controller readouts visible.
-		if (card && ((row >= 6 && row <= 21) || row >= 28)) begin
-			title0 = row == 6 || row == 8 || row == 15 || row == 19 || row == 29;
-			case (row)
-				5'd6: ch0 = sat("  PLAY   /   CONTROLS                   ", col);
-				5'd8: ch0 = sat("  MUSICAL KEYBOARD                      ", col);
-				5'd9: ch0 = sat("  Z S X D C V G B H N J M ,   LOWER     ", col);
-				5'd10: ch0 = sat("  Q 2 W 3 E R 5 T 6 Y 7 U I   UPPER     ", col);
-				5'd12: ch0 = sat("  COMMA AND Q SHARE MIDDLE C AT +0      ", col);
-				5'd13: ch0 = sat("  UP / DOWN      SHIFT OCTAVE           ", col);
-				5'd15: ch0 = sat("  INTERNAL VOICES                       ", col);
-				5'd16: ch0 = sat("  LEFT / RIGHT   PREVIOUS / NEXT        ", col);
-				5'd17: ch0 = sat("  CHANGING VOICE LOSES UNSAVED EDITS    ", col);
-				5'd19: ch0 = sat("  MIDI CONTROLLERS                      ", col);
-				5'd20: ch0 = sat("  PB PITCH BEND    MW MOD WHEEL         ", col);
-				5'd21: ch0 = sat("  FC FOOT   BC BREATH   AT AFTERTOUCH   ", col);
-				5'd28: ch0 = sat("  F11 PANEL / EDITOR                    ", col);
-				5'd29: ch0 = sat("  ESC RETURN TO PLAY                    ", col);
-				default: ;
-			endcase
-		end else
-		// bank list: rows 6..21, entries at cols 2..14 and 21..33
-		if (row >= 5'd6 && row <= 5'd21 && ((col >= 6'd2 && col < 6'd15) || (col >= 6'd21 && col < 6'd34))) begin
-			lv = {col >= 6'd21, 4'(row - 5'd6)};
-			lc = (col >= 6'd21) ? col - 6'd21 : col - 6'd2;
-			hi0 = rom_ok && !cartridge && (lv == cur_prog);
-			d_lv = dec2(7'(lv) + 7'd1);
-			if (lc < 6'd2) ch0 = d_lv[8 * (1 - lc) +: 8];
-			else if (lc >= 6'd3) begin
-				name0 = 1'b1;
-				name_addr0 = {1'b0, lv, 7'(7'd118 + 7'(lc - 6'd3))};
+		show = 0;
+		fg = WHITE;
+		bg = BLACK;
+		line_text = '0;
+		px = 3'(u % 6);
+		dy = 255;
+		ch = 0;
+		if (grid && voices && v >= 152) begin
+			show = 1;
+			if (v < 163) begin
+				dy = v - 154;
+				line_text = {" Algorithm ",8'd48+alg/8'd10,8'd48+alg%8'd10,
+				             "  Feedback ",8'(48+feedback),"     Octave ",octave_text," "};
+				if (col < 11 || (col >= 15 && col < 23) || (col >= 30 && col < 37)) fg = GREEN;
+			end else begin
+				bg = NAVY;
+				if (v < 175) begin
+					dy = v - 166;
+					line_text = {" Voices               Vel ",vel_text,"   Sustain "};
+					if (col >= 26) fg = col < 30 || sustain ? AMBER : DIM;
+					if (gate_x < 80 && gate_x % 5 != 4 && dy >= 1 && dy <= 5)
+						bg = gate[4'(gate_x/5)] ? AMBER : DIM;
+				end else if (v < 196) begin
+					dy = v < 185 ? v - 176 : v - 186;
+					line_text = v < 185 ? " Mod                  Foot              " :
+					                         " Breath               Touch             ";
+					if (meter_x < 60 && meter_x % 6 != 5 && dy >= 1 && dy <= 5)
+						bg = meter_x * 128 < level * 60 ? CYAN : DIM;
+				end else begin
+					dy = v - 197;
+					line_text = " Bend                    [Esc] Controls ";
+					if (col >= 25) fg = GREEN;
+					if (gate_x < 95 && dy >= 2 && dy <= 4)
+						bg = ((gate_x < 47) != (gate_x < bend_x)) ? CYAN : DIM;
+					if (gate_x == 47 && dy < 7) bg = WHITE;
+				end
 			end
-		end else begin
-			case (row)
-				5'd1: begin ch0 = sat(ROW1, col); title0 = 1'b1; end
-				5'd3: begin
-					ch0 = sat(ROW3, col);
-					if (col == 6'd9 || col == 6'd10) ch0 = d_prog[8 * (10 - col) +: 8];
-					if (col >= 6'd13 && col < 6'd23) begin
-						name0 = 1;
-						name_addr0 = 13'h1091 + 13'(col) - 13'd13;
+			ch = line_text[(39-col)*8 +: 8];
+		end else if (grid && voices && u >= 164 && u < 170 && v >= 17 && v < 22) begin
+			show = 1;
+			bg = midi_act ? 24'h5EDC78 : DIM;
+		end else if (grid && piano && v >= 157) begin
+			show = 1;
+			if (v < 170) begin
+				dy = v - 160;
+				line_text = {" [ / ] Octave ",octave_text,"         Space Sustain  "};
+				fg = col == 14 || col == 15 ? WHITE : (col >= 24 && sustain ? AMBER : GREEN);
+				ch = line_text[(39-col)*8 +: 8];
+			end else if (key_x < 225 && v >= 171 && v < 204) begin
+				if (black_key) begin
+					bg = pressed[pitch(boundary)-1] ? AMBER : BLACK;
+					fg = bg == AMBER ? BLACK : WHITE;
+					dy = v - 179;
+					px = 3'(offset >= 10 ? offset - 4'd12 : offset + 4'd3);
+					if (offset >= 12 || offset < 3) ch = black_label;
+				end else if (offset < 14) begin
+					bg = pressed[pitch(white)] ? AMBER : WHITE;
+					fg = BLACK;
+					dy = v - 193;
+					if (white == 7) begin
+						px = 3'(offset >= 7 ? offset - 4'd7 : offset - 4'd1);
+						if (offset >= 1 && offset < 13) ch = offset < 7 ? "," : "Q";
+					end else begin
+						px = 3'(offset - 4);
+						if (offset >= 4 && offset < 10) ch = WHITES[(14-white)*8 +: 8];
 					end
 				end
-				5'd4: begin
-					ch0 = sat(ROW4, col);
-					if (col == 6'd12 || col == 6'd13) ch0 = d_alg[8 * (13 - col) +: 8];
-					if (col == 6'd24) ch0 = dig({1'b0, feedback});
-					if (col == 37 || col == 38) ch0 = d_ch[8 * (38 - col) +: 8];
-				end
-				5'd23: begin
-					ch0 = sat(ROW23, col);
-					if (col >= 6'd10 && col < 6'd26) begin
-						ch0  = gate[4'(col - 6'd10)] ? 8'h23 : 8'h2E;
-						dim0 = !gate[4'(col - 6'd10)];
-					end
-				end
-				5'd24: begin
-					case (col)
-						5, 12, 19, 26, 33: ch0 = digits[23:16];
-						6, 13, 20, 27, 34: ch0 = digits[15:8];
-						7, 14, 21, 28, 35: ch0 = digits[7:0];
-						default: ch0 = sat(ROW24, col);
-					endcase
-				end
-				5'd25: begin
-					ch0 = sat(ROW25, col);
-					if (col == 6'd7)  ch0 = midi_act ? 8'h2A : 8'h2D;
-					if (col == 6'd20) ch0 = sustain ? 8'h2A : 8'h2D;
-					if (col == 6'd32) ch0 = (octave < 0) ? 8'h2D : 8'h2B;
-					if (col == 6'd33) ch0 = dig((octave < 0) ? 4'(-octave) : 4'(octave));
-				end
-				5'd26: ch0 = sat(bank_error ? REJECTED : rom_ok ? READY : MISSING, col);
-				5'd28: begin ch0 = sat(ROW28, col); dim0 = 1'b1; end
-				5'd29: begin ch0 = sat(ROW29, col); dim0 = 1'b1; end
-				default: ;
-			endcase
+			end
 		end
 	end
 
-	// ---------------------------------------------------------- stages P1-P3
-	logic [7:0] ch1;
-	logic       name1, hi1, dim1, title1;
-	logic [2:0] px1, px2, py1;
-	logic       hi2, dim2, title2;
 	logic [5:0] font [2048];
 	initial $readmemh("rtl/mem/ed_font.hex", font);
-	logic [5:0] font_q;
-	wire [7:0] code = name1 ? {1'b0,q[6:0]} : ch1;
-	always_ff @(posedge clk) if (ce) font_q <= font[{code, py1}];
-
-	always_ff @(posedge clk) begin
-		if (ce) begin
-			// P1
-			ch1 <= ch0; name1 <= name0; hi1 <= hi0; dim1 <= dim0; title1 <= title0;
-			px1 <= px; py1 <= py;
-			// P2
-			px2 <= px1; hi2 <= hi1; dim2 <= dim1; title2 <= title1;
-			// P3: output
-			begin : pixel
-				logic on;
-				on = px2 >= 1 && px2 <= 6 && font_q[3'd6 - px2];
-				if (hi2)  rgb <= on ? 24'h101030 : 24'hF0B030;
-				else if (on)   rgb <= title2 ? 24'hF0B030 : dim2 ? 24'h8090B0 : 24'hF0F0F0;
-				else           rgb <= 24'h101030;
-			end
-		end
+	logic [10:0] font_a;
+	logic [5:0] glyph, glyph2;
+	logic [2:0] px1, px2;
+	logic [23:0] fg1, fg2, bg1, bg2;
+	logic show1, show2;
+	always_ff @(posedge clk) glyph <= font[font_a];
+	always_ff @(posedge clk) if (ce) begin
+		font_a <= {ch,dy[2:0]};
+		{show1,px1,fg1,bg1} <= {show,px,dy < 8 && ch != 0 && px < 6 ? fg : bg,bg};
+		{show2,px2,fg2,bg2} <= {show1,px1,fg1,bg1};
+		glyph2 <= glyph;
+		overlay <= show2;
+		rgb <= glyph2[5-px2] ? fg2 : bg2;
 	end
-
 endmodule

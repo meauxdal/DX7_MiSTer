@@ -55,7 +55,7 @@ def check_section(section):
                    for col in range(value_col, value_col + len(expected)))
 
     run(board, editor, 1.5)
-    assert "Directory" in editor.text()
+    assert "Voices" in editor.text()
     key("TAB", .55)
     assert "Function" in editor.text().splitlines()[2]
     check(2, 5, "Poly", "POLY MODE")
@@ -112,7 +112,7 @@ def check_section(section):
         key("DEC")
         check(2, 5, "Poly", "POLY MODE")
         key("TAB")
-        assert "Directory" in editor.text()
+        assert "Voices" in editor.text()
 
         panel(36)
         panel(6)
@@ -125,13 +125,13 @@ def check_section(section):
         assert board.ram[0x10A1] == 1 and board.ram[0x10A3] == 6
         assert board.ram[0x1086] == algorithm + 1
         key("F1")
-        assert "Directory" in editor.text()
+        assert "Voices" in editor.text()
         key("F1")
         assert "Voice Edit" in editor.text()
         panel(39)
         check(2, 5, "Poly", "POLY MODE")
         print("PASS: Glissando, Portamento Time, panel cursor sync, "
-              "and Directory/Edit round trips")
+              "and Voices/Edit round trips")
     else:
         shortcut, label, button, addr, initial = CONTROLLERS[section]
         others = {a: board.ram[a] for a in range(0x132E, 0x133E, 2)

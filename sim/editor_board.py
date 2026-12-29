@@ -16,7 +16,7 @@ keeps the run time down. Frames are 1/60 s of firmware time.
 Usage: python -I sim/editor_board.py <firmware> [--sub ROM] [--bank .syx]
        [--steps "F1 RIGHT ..."] [--ram out.hex] [--picture out.ppm]
 Keys: F1 F2 F3 F4 F5 ESC SPACE A Z DOT T Y F6 F7 F8 F9 TAB UP DOWN LEFT RIGHT DEC INC HOME END PGUP PGDN MINUS EQ,
-ENTER KPENTER 1-6 (operator on/off), PADA PADX (joypad A and X),
+ENTER KPENTER SHIFT+1-6 (operator on/off), PADA PADX (joypad A and X),
 WAIT (one second), Pn (a hand tap of panel switch n, dx7_panel_kbd order)
 """
 
@@ -48,8 +48,10 @@ KEYS = {"F1": (0x05, 0), "F2": (0x06, 0), "F3": (0x04, 0), "F4": (0x0C, 0),
         "PADA": (0x91, 0), "PADX": (0x92, 0)}
 
 
+KEYS.update({"SHIFT+" + k: (KEYS[k][0], 4) for k in "123456"})
+
 MSX = [bytes.fromhex(v) for v in (
-    "000000 000000 21C842 5EDC78 5455ED 7D76FC D4524D 42EBF5 "
+    "000000 000000 00BF92 F6B938 5455ED 7D76FC D4524D 42EBF5 "
     "FC5554 FF7978 D4C154 E6CE80 21B03B C95BBA CCCCCC FFFFFF").split()]
 
 
@@ -63,7 +65,7 @@ class Editor:
         self.bmp = bytearray(8192)     # graphics: cell * 8 + pixel row
         self.kev = None            # (code, flags) waiting
         self.bank_error = False
-        self.keys_on = True        # F10: the PC keyboard drives the editor
+        self.keys_on = True        # OSD: the PC keyboard drives the editor
         self.taps = []             # (main cycle, switch, pressed)
         self.cpu = HD6303(self.read, self.write)
 
@@ -84,7 +86,7 @@ class Editor:
         if 0x4000 <= a < 0x5000:
             return self.scr[a - 0x4000]
         if a == 0x5000:
-            return (int(self.vblank()) | 2 | (16 if self.bank_error else 0) | (4 if self.keys_on else 0)
+            return (int(self.vblank()) | 34 | (16 if self.bank_error else 0) | (4 if self.keys_on else 0)
                     | (8 if getattr(self.b, "cart", None) else 0))
         if a == 0x5001:
             return self.b.leds[1]

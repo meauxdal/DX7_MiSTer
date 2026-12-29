@@ -32,7 +32,7 @@ module tb_hd6303;
 	hd6303 #(.UCODE("rtl/cpu/hd6303_ucode.hex")) dut (
 		.clk, .reset, .ce, .addr, .rw, .dout, .din, .ext,
 		.irq1, .nmi(1'b0), .p1_in, .p1_out, .p1_ddr, .p2_in, .p2_out,
-		.p2_ddr, .dbg_pc, .dbg_fetch);
+		.p2_ddr, .ram_override(1'b0), .ram_value(8'd0), .dbg_a(), .dbg_pc, .dbg_fetch);
 
 	integer fd, n, errs, maxc, r;
 	logic [15:0] t_a;
