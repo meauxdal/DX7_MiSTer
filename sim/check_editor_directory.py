@@ -127,13 +127,16 @@ def check_name():
     t.key("F1")
     t.key("F5", .52)
     assert t.ed.attr_at(3, 0) == 0x1B, t.ed.text()
+    assert t.b.lcd.lines()[1].startswith("NAME= "), t.b.lcd.lines()
     keys = "A LEFT Z SPACE 1 MINUS DOT RIGHT T Y ENTER".split()
     run(t.b, t.ed, 1.6, [(i * .05, *KEYS[k]) for i, k in enumerate(keys)])
     name = bytes(t.b.ram[0x1091:0x109B])
     assert name == b"Z 1-. TY1 ", (name, t.b.lcd.lines(), t.ed.taps)
-    assert t.b.lcd.lines()[1] == "NAME= " + name.decode(), t.b.lcd.lines()
+    assert t.ram(0x20A4) == 2 and not t.ram(0x20AE), t.b.lcd.lines()
+    assert not t.b.lcd.lines()[1].startswith("NAME= "), t.b.lcd.lines()
+    assert t.ram(0x20A3) == 6 and not t.b.cpu.ram[0x19], t.ed.taps
     assert not any(t.b.sub.panel), t.ed.taps
-    print("PASS: queued name entry, cursor, LCD and CHAR release")
+    print("PASS: queued name entry, cursor, CHAR release and return to Algorithm")
 
 
 def check_protected():

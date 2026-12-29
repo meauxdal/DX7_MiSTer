@@ -8,6 +8,7 @@
 # Pass +volume_boost to check gain and clipping at the core audio outputs.
 # Pass +dac to check MIDI volume and the output filter option.
 # Pass +play to test Editor keys, sustain, velocity and protection.
+# Pass +name for PS/2 Name exits, parameter navigation and note input.
 # Pass +picked_bank for manual import and the first MIDI note.
 # Pass +bend to check MIDI pitch bend on a held note.
 # Pass +levels to check controller amplitude and EG bias on an AMS 3 carrier.

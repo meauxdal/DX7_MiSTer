@@ -91,6 +91,7 @@ SW_NO	equ	40
 SW_YES	equ	41
 
 PAGE_FUNC equ	2
+UI_NAME	equ	3
 UI_FUNC	equ	5
 
 ; ------------------------------------------------------- colours (MSX)
@@ -1299,7 +1300,10 @@ ij_ed:	jsr	fldptr
 	beq	ij_par
 	ldaa	#SW_OPSEL
 	bra	press
-ij_par:	ldaa	3,x			; button
+ij_par:	ldab	UISEL			; Name retains the previous CURPAR
+	ldaa	3,x			; button
+	cmpb	#UI_NAME
+	beq	press			; reselect even the same parameter to leave Name
 	cmpa	CURPAR
 	bne	press
 	ldab	5,x			; sub-parameter
@@ -1576,7 +1580,7 @@ an_hold:
 	cmpb	#3
 	bne	an_type
 	ldaa	UISEL
-	cmpa	#3
+	cmpa	#UI_NAME
 	bne	as_done
 	inc	stepno
 	ldaa	#SW_EDIT+$80
@@ -1597,6 +1601,20 @@ an_end:	clr	VIEWIO
 	ldaa	#SW_EDIT
 	staa	SWIO
 	clr	action
+	; Releasing CHAR leaves Yamaha's Name parameter and blink active.
+	; Allow the panel to scan the release before selecting a normal field.
+	ldaa	#3
+	staa	injt
+	ldaa	STAT
+	bita	#4
+	beq	an_done			; keyboard handed to the expert Panel
+	ldab	target
+	cmpb	#$FF
+	bne	an_restore
+	clr	target			; first Edit field (Algorithm)
+an_restore:
+	jmp	mv_set
+an_done:
 	rts
 an_pop:	ldx	#nameq
 	abx

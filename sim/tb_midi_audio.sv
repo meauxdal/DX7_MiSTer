@@ -472,6 +472,48 @@ module tb_system;
 		#100ms;
 	endtask
 
+	task automatic check_name();
+		int failures;
+		logic [7:0] param_before;
+		failures = 0;
+		tap('h05); // F1 Edit
+		for (int i = 0; i < 2; i++) begin
+			bit esc;
+			esc = i == 1;
+			tap('h03); // F5 Name
+			#380ms;
+			if (!dut.naming || !dut.sw_ed[36] || !dut.lcd_blink)
+				$fatal(1, "Name did not open");
+			play_key(esc ? 10'h221 : 10'h232); // C or B
+			#25ms;
+			play_key(esc ? 10'h021 : 10'h032);
+			tap(esc ? 'h76 : 'h5a); // Esc or Enter while typing drains
+			#300ms;
+			param_before = dut.board.ram['h10a3];
+			$display("Name exit %s naming=%b switches=%h blink=%b parameter=%0d name=%c",
+				esc ? "Esc" : "Enter", dut.naming, dut.sw_ed, dut.lcd_blink,
+				param_before, dut.board.ram['h1091]);
+			if (dut.naming || dut.card_open || |dut.sw_ed || dut.lcd_blink ||
+			    dut.board.ram['h10a1] != 1 || param_before == 31 ||
+			    dut.board.ram['h10a4] == 3 || dut.board.ram['h10ae] != 0 ||
+			    dut.board.iram['h19] != 0 ||
+			    dut.board.ram['h1091] != (esc ? "C" : "B") || dut.board.ram[118] != "A")
+				failures++;
+			tap('h174); // right
+			#220ms;
+			if (dut.board.ram['h10a3] == param_before || dut.lcd_blink)
+				$fatal(1, "No parameter navigation after Name");
+			play_key(10'h235); // Y
+			#40ms;
+			if (dut.egs.gate == 0) $fatal(1, "No note after Name");
+			play_key(10'h035);
+			#50ms;
+			if (|dut.egs.gate) $fatal(1, "Stuck note after Name");
+		end
+		if (failures != 0) $fatal(1, "%0d Name exits failed", failures);
+		$display("PASS: Name Enter and Esc, navigation and notes");
+	endtask
+
 	// Battery memory and cartridge through DX7.sv: both files are there
 	// from the start, with a remembered startup bank that must win over
 	// the voices in the battery memory.
@@ -686,6 +728,10 @@ module tb_system;
 	if (dut.ops.areg[0] != 8'hF8 || !dut.midi_rx)
 		$fatal(1, "Firmware did not activate the test patch or MIDI RX is low");
 		$display("Firmware booted with the test patch");
+		if ($test$plusargs("name")) begin
+			check_name();
+			$finish;
+		end
 		if ($test$plusargs("picked_bank")) begin
 			// Start on slot 02 of a different bank. No keyboard input.
 			send_byte(8'hC0);
@@ -867,6 +913,7 @@ module tb_system;
 	end
 
 	initial begin
+		if ($test$plusargs("name")) #2s;
 		if ($test$plusargs("wheel")) #1s;
 		if ($test$plusargs("memory")) #3s;
 		#4s;
