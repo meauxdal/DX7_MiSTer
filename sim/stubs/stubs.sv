@@ -23,6 +23,8 @@ module hps_io #(parameter CONF_STR = "", parameter WIDE = 0,
 	input       [15:0] status_menumask,
 	output      [10:0] ps2_key,
 	output      [31:0] joystick_0,
+	output      [15:0] joystick_l_analog_0, joystick_r_analog_0,
+	output       [7:0] joystick_lt_analog_0, joystick_rt_analog_0,
 	output             ioctl_download,
 	output      [15:0] ioctl_index,
 	output             ioctl_wr,
@@ -48,6 +50,10 @@ module hps_io #(parameter CONF_STR = "", parameter WIDE = 0,
 	assign status         = tb_system.status;
 	assign ps2_key        = tb_system.ps2_key;
 	assign joystick_0     = '0;
+	assign joystick_l_analog_0 = '0;
+	assign joystick_r_analog_0 = '0;
+	assign joystick_lt_analog_0 = '0;
+	assign joystick_rt_analog_0 = '0;
 	assign ioctl_download = tb_system.ioctl_download;
 	assign ioctl_index    = tb_system.ioctl_index;
 	assign ioctl_wr       = tb_system.ioctl_wr;

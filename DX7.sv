@@ -76,6 +76,15 @@ localparam CONF_STR = {
 	"P2F1,SYXBINROM,Send SysEx;",
 	"P2-;",
 	"P2O[24],User I/O MIDI,Enabled,Disabled;",
+	"P4,Input;",
+	"P4-;",
+	"P4O[28:26],Left X,Pitch,Off,Mod CC1,Foot CC4,Breath CC2,Touch;",
+	"P4O[31:29],Left Y,Mod CC1,Pitch,Off,Foot CC4,Breath CC2,Touch;",
+	"P4O[34:32],Right X,Foot CC4,Pitch,Mod CC1,Off,Breath CC2,Touch;",
+	"P4O[37:35],Right Y,Breath CC2,Pitch,Mod CC1,Foot CC4,Off,Touch;",
+	"P4-;",
+	"P4O[40:38],LT,Off,Pitch,Mod CC1,Foot CC4,Breath CC2,Touch;",
+	"P4O[43:41],RT,Off,Pitch,Mod CC1,Foot CC4,Breath CC2,Touch;",
 	"P1,Audio & Video;",
 	"P1-;",
 	"P1O[15:13],Volume boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
@@ -91,7 +100,7 @@ localparam CONF_STR = {
 	"P3O[12],Autoload,Battery,Last bank;",
 	"-;",
 	"R[0],Reset;",
-	"J1,+1 / Load Voice,-1,Next View,LFO / Pitch EG,-10,+10,Function,Voices / Edit;",
+	"JN1,Yes / Load Voice,No,Next View,LFO / Pitch EG,-10,+10,Function,Voices / Edit;",
 	"jn,A,B,X,Y,L,R,Select,Start;",
 	"v,0;",
 	"V,v",`BUILD_DATE
@@ -105,6 +114,8 @@ wire [127:0] status;
 wire         cart_wp, cart_ab;
 wire  [10:0] ps2_key;
 wire  [31:0] joystick_0;
+wire  [15:0] stick_l, stick_r;
+wire   [7:0] trigger_l, trigger_r;
 wire   [7:0] uart_mode;
 
 wire         ioctl_download;
@@ -141,6 +152,8 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(2)) hps_io
 	.status_menumask({14'd0, ~cart_ab, ~cart_wp}),
 	.ps2_key(ps2_key),
 	.joystick_0(joystick_0),
+	.joystick_l_analog_0(stick_l), .joystick_r_analog_0(stick_r),
+	.joystick_lt_analog_0(trigger_l), .joystick_rt_analog_0(trigger_r),
 
 	.img_mounted(img_mounted),
 	.img_readonly(img_readonly),
@@ -391,11 +404,11 @@ dx7_panel_kbd panel
 // 4 breath, 5 aftertouch, 6 battery (as sim/dx7_board.py)
 wire [7:0] adc [7];
 assign adc[0] = slider;
-assign adc[1] = 8'h80;
-assign adc[2] = 8'h00;
-assign adc[3] = 8'h00;
-assign adc[4] = 8'h00;
-assign adc[5] = 8'h00;
+dx7_pad_analog controls (
+	.clk(clk_sys), .mapping(status[43:26]),
+	.stick_l(stick_l), .stick_r(stick_r), .lt(trigger_l), .rt(trigger_r),
+	.pitch(adc[1]), .wheel(adc[2]), .foot(adc[3]), .breath(adc[4]), .touch(adc[5])
+);
 assign adc[6] = 8'hA0;
 
 ///////////////////////   MAIN BOARD   ///////////////////////////

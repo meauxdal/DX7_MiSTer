@@ -141,13 +141,13 @@ With graphs, the arrow keys and values work as before. The selected parameter an
 
 ### Joypad
 
-A joypad drives the Editor in either key layout. Assign the buttons with **Define joystick buttons** in the OSD.
+A joypad drives the Editor in either key layout. Assign the buttons with **Define joystick buttons** in the OSD. Use the physical D-pad for directions so the sticks stay free for playing.
 
 | Button | Action |
 | --- | --- |
 | D-pad | Move the cursor. Hold to repeat |
-| `A` | Load the voice in Voices. Increase by 1 in Edit and Function. Hold to repeat |
-| `B` | Decrease by 1. Hold to repeat |
+| `A` (Yes) | Load the voice in Voices. Increase by 1 in Edit and Function. Hold to repeat |
+| `B` (No) | Decrease by 1. Hold to repeat |
 | `X` | Internal / cartridge voices in Voices. Next view: envelopes, envelope graphs, keyboard scaling, scaling graphs in Edit, or Mod Wheel / Foot / Channel Aftertouch / Breath / general in Function |
 | `Y` in Edit | Switch between LFO and Pitch EG |
 | `L` / `R` | Decrease / increase by 10 |
@@ -155,6 +155,22 @@ A joypad drives the Editor in either key layout. Assign the buttons with **Defin
 | `Start` | Switch between Voices and Edit |
 
 The editor presses DX7 panel buttons for you. Yellow marks the requested field and red marks the firmware's current selection. Allow time for the red cursor to catch up, especially after a large change.
+
+#### Sticks and triggers
+
+Open **Input** in the OSD to assign each player 1 axis to Pitch, Mod (CC1), Foot (CC4), Breath (CC2), Touch (channel aftertouch) or Off. These drive the DX7's local controls in either key layout. The CC numbers identify the corresponding MIDI functions.
+
+| Axis | Default |
+| --- | --- |
+| Left X | Bend pitch left or right. Release to return to tune |
+| Left Y | Push up for modulation, including while bending |
+| Right X | Push right for foot control |
+| Right Y | Push up for breath control |
+| LT / RT | Off. Assign both to Pitch for separate down and up triggers |
+
+For pitch, left and down lower the note, right and up raise it. Other assignments increase from zero when you push right, push up or squeeze a trigger. If several axes drive one control, the strongest wins in each direction.
+
+Watch the meters in **Voices** while you play. Breath starts with no audible effect. Press `Tab` then `F9` in Editor to raise its range and switch on an assignment.
 
 ## Load a bank through MIDI
 
