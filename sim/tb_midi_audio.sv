@@ -17,12 +17,15 @@ module tb_system;
 	logic [7:0] ioctl_dout = '0;
 	logic midi_rx = 1, reset = 1;
 	logic use_user_io = 0;
+	wire [6:0] user_out;
+	wire uart_tx;
 	logic signed [15:0] audio_l, audio_r;
 	logic signed [21:0] boost_sample;
 
 	emu dut (
 		.CLK_50M(clk), .RESET(reset), .UART_RXD(use_user_io ? 1'b1 : midi_rx),
-		.USER_IN({6'h3F, use_user_io ? midi_rx : 1'b1}), .OSD_STATUS(1'b0),
+		.USER_IN({6'h3F, use_user_io ? midi_rx : 1'b1}), .USER_OUT(user_out),
+		.UART_TXD(uart_tx), .OSD_STATUS(1'b0),
 		.AUDIO_L(audio_l), .AUDIO_R(audio_r)
 	);
 
@@ -402,6 +405,72 @@ module tb_system;
 		$fclose(fd);
 	endtask
 
+	// Decode the firmware's outgoing frames on the always-connected UART.
+	// Check the physical pin against it in both OSD modes.
+	logic monitor_tx = 0;
+	logic [23:0] tx_bytes = 0;
+	always begin
+		logic [7:0] data;
+		@(negedge uart_tx);
+		if (monitor_tx) begin
+			#16us;
+			if (uart_tx) $fatal(1, "Missing MIDI start bit");
+			for (int i = 0; i < 8; i++) begin
+				#32us;
+				data[i] = uart_tx;
+			end
+			#32us;
+			if (!uart_tx) $fatal(1, "Missing MIDI stop bit");
+			if (data < 8'hF8) tx_bytes = {tx_bytes[15:0], data};
+			$display("MIDI TX %02h, User I/O disabled=%b", data, status[24]);
+		end
+	end
+
+	always @(negedge clk) if (monitor_tx) begin
+		if (user_out !== {5'h1F, status[24] || uart_tx, 1'b1})
+			$fatal(1, "Wrong User I/O drive: %b", user_out);
+	end
+
+	task automatic check_user_io();
+		use_user_io = 1;
+		// A three-clock spike must never reach the serial receiver.
+		@(negedge clk);
+		midi_rx = 0;
+		for (int i = 0; i < 12; i++) begin
+			@(negedge clk);
+			if (!dut.midi_rx) $fatal(1, "User I/O glitch passed");
+			if (i == 2) midi_rx = 1;
+		end
+		send_note(8'h90, 69, 100);
+		#5ms;
+		check_pitch("User I/O MIDI A4 by default", 440.0);
+		send_note(8'h80, 69, 64);
+		#15ms;
+		check_silence("User I/O MIDI release");
+
+		monitor_tx = 1;
+		for (int disabled = 0; disabled <= 1; disabled++) begin
+			status[24] = disabled[0];
+			play_key(10'h235); // Y = A4
+			#20ms;
+			if (tx_bytes[23:8] != 16'h9045 || tx_bytes[7:0] == 0)
+				$fatal(1, "Expected A4 Note On, got %h", tx_bytes);
+			play_key(10'h035);
+			#25ms;
+			check_silence("Local release");
+		end
+		monitor_tx = 0;
+		send_note(8'h90, 69, 100);
+		#5ms;
+		check_silence("User I/O MIDI disabled");
+		use_user_io = 0;
+		status[24] = 0;
+		send_note(8'h90, 81, 100);
+		#5ms;
+		check_pitch("UART with User I/O enabled", 880.0);
+		$display("PASS: User I/O MIDI filter, RX, TX, disable and UART");
+	endtask
+
 	task automatic check_play();
 		status[17] = 1;
 		#20ms;
@@ -777,22 +846,7 @@ module tb_system;
 
 		check_silence("idle");
 		if ($test$plusargs("user_io")) begin
-			use_user_io = 1;
-			send_note(8'h90, 69, 100);
-			#5ms;
-			check_silence("User I/O MIDI disabled");
-			status[10] = 1;
-			send_note(8'h90, 69, 100);
-			#5ms;
-			check_pitch("User I/O MIDI A4", 440.0);
-			send_note(8'h80, 69, 64);
-			#15ms;
-			check_silence("User I/O MIDI release");
-			use_user_io = 0;
-			send_note(8'h90, 81, 100);
-			#5ms;
-			check_pitch("UART with User I/O enabled", 880.0);
-			$display("PASS: User I/O MIDI enable, note, release and UART input");
+			check_user_io();
 			$finish;
 		end
 		if ($test$plusargs("dac")) begin

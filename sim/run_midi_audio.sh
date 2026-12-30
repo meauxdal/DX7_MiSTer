@@ -7,7 +7,7 @@
 # Add +bank_only to finish before the audio checks.
 # Pass +volume_boost to check gain and clipping at the core audio outputs.
 # Pass +dac to check MIDI volume and the output filter option.
-# Pass +user_io to check the optional MIDI input on USER_IN[0].
+# Pass +user_io to check filtered MIDI input, physical output and disabling both.
 # Pass +play to test Editor keys, sustain, velocity and protection.
 # Pass +name for PS/2 Name exits, parameter navigation and note input.
 # Pass +picked_bank for manual import and the first MIDI note.

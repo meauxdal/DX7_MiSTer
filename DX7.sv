@@ -26,7 +26,6 @@ module emu
 ///////// Default values for ports not used in this core /////////
 
 assign ADC_BUS  = 'Z;
-assign USER_OUT = '1;
 assign {UART_RTS, UART_DTR} = 0;
 assign {SD_SCK, SD_MOSI, SD_CS} = 'Z;
 assign {SDRAM_DQ, SDRAM_A, SDRAM_BA, SDRAM_CLK, SDRAM_CKE, SDRAM_DQML, SDRAM_DQMH, SDRAM_nWE, SDRAM_nCAS, SDRAM_nRAS, SDRAM_nCS} = 'Z;
@@ -76,7 +75,7 @@ localparam CONF_STR = {
 	"P2-;",
 	"P2F1,SYXBINROM,Send SysEx;",
 	"P2-;",
-	"P2O[10],User I/O MIDI,Disabled,Enabled;",
+	"P2O[24],User I/O MIDI,Enabled,Disabled;",
 	"P1,Audio & Video;",
 	"P1-;",
 	"P1O[15:13],Volume boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
@@ -311,15 +310,30 @@ wire reset = |reset_cnt;
 
 ///////////////////////   MIDI   /////////////////////////////////
 
-// MIDI in: HPS UART (MidiLink), AND-merged with a MIDI receiver on
-// USER_IN[0] if enabled and with the OSD voice file player. While a MIDI
-// song owns the serial input, route only its bytes to the firmware.
+// Use a fresh bit so saved input-only settings (bit 10) aren't inverted.
+wire user_midi_en = !status[24];
+
+// Synchronize the adapter input, then require four equal samples at
+// 50 MHz (80 ns) before changing the line seen by the 31,250 baud SCI.
+logic [1:0] user_rx_sync = '1;
+logic [3:0] user_rx_samples = '1;
+logic user_rx = 1'b1;
+always_ff @(posedge clk_sys) begin
+	user_rx_sync <= {user_rx_sync[0], USER_IN[0]};
+	user_rx_samples <= {user_rx_samples[2:0], user_rx_sync[1]};
+	if (&user_rx_samples) user_rx <= 1'b1;
+	else if (~|user_rx_samples) user_rx <= 1'b0;
+end
+
+// Live sources share one receiver. MIDI file playback takes priority.
 wire syx_tx, syx_busy;
 wire song_tx, song_busy;
 wire midi_rx = song_busy ? song_tx :
-               UART_RXD & (status[10] ? USER_IN[0] : 1'b1) & (!syx_busy || syx_tx);
+               UART_RXD & (!user_midi_en || user_rx) & (!syx_busy || syx_tx);
 wire midi_tx, midi_rx_full;
 assign UART_TXD = midi_tx;
+// High releases the open-drain pin. Only pin 1 drives the MIDI adapter.
+assign USER_OUT = {5'b11111, !user_midi_en || midi_tx, 1'b1};
 
 wire f1_dl = ioctl_download && ioctl_index[5:0] == 6'd1;
 wire f3_dl = ioctl_download && ioctl_index[5:0] == 6'd3;

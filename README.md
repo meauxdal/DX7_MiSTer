@@ -183,6 +183,10 @@ channel messages and Yamaha SysEx, and skips standalone MIDI File escape events.
 
 Plug in the USB MIDI keyboard first, then in the MiSTer OSD set UART mode to MIDI and MidiLink to USB. (MidiLink only offers USB if the keyboard was present when you cycle the option.)
 
+**MIDI → User I/O MIDI** defaults to **Enabled**, including on the first launch after upgrading from the input-only version. With a compatible MiSTer MIDI adapter, the core receives on `USER_IN[0]` and sends the DX7's MIDI output on `USER_OUT[1]`. USB MIDI remains available. The two inputs share one receiver, so send from only one source at a time.
+
+If you use the User I/O port for another accessory, choose **Disabled** and save your settings. This ignores the adapter input and releases the output pin. MidiLink still works.
+
 Use the pitch wheel on the same MIDI channel as your notes (channel 1 by default). Both interfaces accept standard MIDI pitch bend. The core starts at **±2 semitones**. Yamaha v1.8 uses the upper 7 bits of the wheel value.
 
 To change the range, in Editor press `Tab` for Function. Select **Pitch Bend Range** with the arrow keys and adjust with `-` or `=`. Leave **Pitch Bend Step** at 0 for smooth bends. A range of 0 disables bending, and a nonzero Step forces a 12-semitone range.
@@ -222,8 +226,6 @@ On the **Audio & Video** page:
 - **Volume boost** raises the output in 3 dB steps from 0 to +21 dB. The default is 0 dB. High settings can clip loud peaks.
 - **Output filter** models the DX7's 16 kHz output filter and the way it converts one voice at a time. The default is On. Off sends the plain sum of the voices.
 - **Video mode** selects 240p (15 kHz) or 480p (31 kHz).
-
-On the **MIDI** page, set **User I/O MIDI** to **Enabled** to receive MIDI on `USER_IN[0]`. Leave it **Disabled** for USB alone. The two inputs share one receiver, so avoid sending data on both at once.
 
 MIDI volume (CC 7) changes the level in 8 steps, as on the DX7. The lowest step is silent.
 
