@@ -54,42 +54,42 @@ assign BUTTONS = 0;
 // FC2 arrives before SC0. The staged bank waits for reset release and
 // the end of the battery restore before copying with Last bank selected.
 //
-// Once a file is mounted its row shows only the file name, so each SC row
-// stays right below the heading that says what it is. The front page has
-// 15 rows, all that MiSTer shows without scrolling.
+// MiSTer adds the extensions and replaces mounted SC labels with filenames.
+// Keep the main page within 15 rows including spacers.
 // status_menumask: 0 = no write protect switch, 1 = no A/B switch
 `include "build_id.v"
 localparam CONF_STR = {
 	"DX7;UART31250,MIDI31250;",
-	"-,INTERNAL;",
-	"FC2,SYXBINROM,Load bank;",
-	"SC0,NVR,Battery memory;",
+	"-,INTERNAL MEMORY;",
+	"FC2,SYXBINROM,Load;",
 	"O[23],Write protect,Off,On;",
-	"O[12],Startup voices,Battery,Last bank;",
+	"-;",
 	"-,CARTRIDGE;",
-	"SC1,SYXBINROM,Insert cartridge;",
+	"SC1,SYXBINROM,Insert;",
 	"D0O[19],Write protect,On,Off;",
 	"D1O[20],Bank,A,B;",
 	"-;",
-	"O[22],Interface,Editor,DX7 Panel;",
 	"P2,MIDI;",
-	"P2-,PLAYBACK;",
-	"P2F3,MID,Play MIDI file;",
+	"P2-;",
+	"P2F3,MID,Play;",
 	"P2R[21],Stop playback;",
 	"P2-;",
-	"P2-,SYSEX;",
-	"P2F1,SYXBINROM,Send SysEx file;",
+	"P2F1,SYXBINROM,Send SysEx;",
 	"P2-;",
-	"P2-,INPUT;",
-	"P2O[10],User port MIDI in,Off,On;",
+	"P2O[10],User I/O MIDI,Disabled,Enabled;",
 	"P1,Audio & Video;",
-	"P1-,AUDIO;",
+	"P1-;",
 	"P1O[15:13],Volume boost,0 dB,+3 dB,+6 dB,+9 dB,+12 dB,+15 dB,+18 dB,+21 dB;",
 	"P1O[18],Output filter,On,Off;",
 	"P1-;",
-	"P1-,VIDEO;",
 	"P1O[122:121],Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1O[16],Video mode,240p 15kHz,480p 31kHz;",
+	"P3,Advanced;",
+	"P3-;",
+	"P3O[22],Interface,Editor,DX7 Panel;",
+	"P3-;",
+	"P3SC0,NVR,Internal memory;",
+	"P3O[12],Autoload,Battery,Last bank;",
 	"-;",
 	"R[0],Reset;",
 	"J1,+1 / Load Voice,-1,Next View,LFO / Pitch EG,-10,+10,Function,Voices / Edit;",
@@ -289,7 +289,7 @@ wire [7:0] bank_data;
 
 // A bank picked in the OSD goes in at once. MiSTer also sends the last one
 // at every launch, but before the saved options: the bank waits until
-// MiSTer releases the reset, and goes in only if Startup voices says so.
+// MiSTer releases the reset, and goes in only if Autoload selects Last bank.
 // The synth is held in reset while the bank is copied.
 dx7_boot_bank startup_bank
 (

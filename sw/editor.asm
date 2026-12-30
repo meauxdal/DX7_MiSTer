@@ -3548,9 +3548,9 @@ t_empty:
 	fcb	A_NAME
 	fcc	"No bank loaded"
 	fcb	0
-	fdb	pos(11,7)
+	fdb	pos(11,2)
 	fcb	A_LBL
-	fcc	"[F12] MiSTer OSD / Load bank"
+	fcc	"[F12] MiSTer OSD / Load *.SYX,BIN,ROM"
 	fcb	0
 	fdb	0
 

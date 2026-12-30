@@ -39,30 +39,30 @@ The script checks the contents of each ZIP entry by MD5, so renamed dumps work. 
 ## Get your first sound
 
 1. Launch DX7 from **Devices** and press `F12` to open the MiSTer on-screen display (OSD).
-2. Choose **Battery memory** and select `/games/DX7/DX7.nvr` once. MiSTer remembers the file. Leave **Startup voices** set to **Battery** to keep your edits between sessions.
-3. If you need a bank, choose **Load bank** and pick your `.syx` file. This replaces all 32 internal voices and restarts the synth. Skip this step if your battery file already has the voices you want.
+2. Open **Advanced → Internal memory `*.NVR`** and select `/games/DX7/DX7.nvr` once. MiSTer remembers the file. Leave **Autoload** set to **Battery** to keep your edits between sessions.
+3. If you need a bank, return to the main OSD and choose **Load `*.SYX,BIN,ROM`** under **INTERNAL MEMORY** and pick your `.syx` file. This replaces all 32 internal voices and restarts the synth. Skip this step if your battery file already has the voices you want.
 4. Close the OSD. After loading a bank, voice 01 is already active. Hold `Q` for middle C or play a MIDI note. Try `Q`, `E` and `T` together for a C major chord.
 5. In **Voices**, move with the arrows, then press `Enter` to change sounds. Press `Esc` for the controls on any page.
 
-**Load bank** copies the voices into internal memory. Storing an edit there leaves the source file untouched. Use **Battery memory** to keep those edits between sessions. A file mounted with **Insert cartridge** under **Cartridge** can be written back directly.
+**Load** copies the voices into internal memory. Storing an edit there leaves the source file untouched. Use **Advanced → Internal memory `*.NVR`** to keep those edits between sessions. A file mounted with **Insert** under **Cartridge** can be written back directly.
 
-**Load bank** takes a complete 4,104-byte DX7 bank with a valid checksum, a raw 4,096-byte cartridge dump (`.bin` or `.rom`), or an 8,192-byte dump of a two-bank cartridge, of which it uses bank A. If the file is invalid, the screen shows **Bank rejected** for about four seconds and keeps the previous voices. This also applies to an invalid startup file when **Last bank** is selected. Loading ignores the DX7's memory protection and SysEx receive settings.
+**Load** takes a complete 4,104-byte DX7 bank with a valid checksum, a raw 4,096-byte cartridge dump (`.bin` or `.rom`), or an 8,192-byte dump of a two-bank cartridge, of which it uses bank A. If the file is invalid, the screen shows **Bank rejected** for about four seconds and keeps the previous voices. This also applies to an invalid startup file when **Last bank** is selected. Loading ignores the DX7's memory protection and SysEx receive settings.
 
-**Startup voices** decides what the internal voices are after a launch. **Battery**, the default, keeps the ones in the battery memory file (see below). **Last bank** loads the bank you picked last. MiSTer remembers that file by itself, but its row in the OSD doesn't show the name. Changing Startup voices takes effect at the next launch, after **Save Settings**.
+**Advanced → Autoload** decides what the internal voices are after a launch. **Battery**, the default, keeps the ones in the battery memory file (see below). **Last bank** loads the bank you picked last. MiSTer remembers that file by itself, but its row in the OSD doesn't show the name. Changing Autoload takes effect at the next launch, after **Save Settings**.
 
 ## Keep your voices
 
-A DX7 keeps its memory in battery-backed RAM. Here a file does that job. In the OSD, choose **Battery memory** and pick `DX7.nvr` once. MiSTer remembers it.
+A DX7 keeps its memory in battery-backed RAM. Here a file does that job. In the OSD, choose **Advanced → Internal memory `*.NVR`** and pick `DX7.nvr` once. MiSTer remembers it.
 
-From then on the core saves by itself: the 32 internal voices and the Function settings one second after a change, and the current voice, including unsaved edits, within ten seconds. Opening the OSD saves at once, so do that if you want to switch off right after a change. **INTERNAL → Write protect** defaults to **Off** and **MIDI SYS INFO** to **AVAIL**. The cartridge file switch defaults to **On** (protected). You can temporarily change Yamaha’s own locks and SYS INFO in Panel. Resetting the synth or changing either protection switch in the OSD restores the OSD settings and enables SYS INFO. Panel cannot override a protected or read-only cartridge file.
+From then on the core saves by itself: the 32 internal voices and the Function settings one second after a change, and the current voice, including unsaved edits, within ten seconds. Opening the OSD saves at once, so do that if you want to switch off right after a change. **INTERNAL MEMORY → Write protect** defaults to **Off** and **MIDI SYS INFO** to **AVAIL**. The cartridge file switch defaults to **On** (protected). You can temporarily change Yamaha’s own locks and SYS INFO in Panel. Resetting the synth or changing either protection switch in the OSD restores the OSD settings and enables SYS INFO. Panel cannot override a protected or read-only cartridge file.
 
 Picking an empty file saves the current memory into it. Picking a used one replaces the current memory and restarts the synth. Any file of 8,192 zero bytes with the extension `.nvr` works, so you can keep several.
 
-If **Startup voices** is **Last bank**, that bank replaces the saved voices at every launch, in the file too. Leave it at **Battery** to keep voices you store yourself.
+If **Autoload** is **Last bank**, that bank replaces the saved voices at every launch, in the file too. Leave it at **Battery** to keep voices you store yourself.
 
 ## Cartridges
 
-Under **CARTRIDGE** in the OSD, choose **Insert cartridge** and pick a 32-voice `.syx` bank, a raw 4,096-byte `.bin` or `.rom` dump, or an 8,192-byte dump of a two-bank ROM cartridge. MiSTer remembers it, and the row shows the file name from then on. To take the cartridge out, open that row and press `Backspace` in the file list.
+Under **CARTRIDGE** in the OSD, choose **Insert** and pick a 32-voice `.syx` bank, a raw 4,096-byte `.bin` or `.rom` dump, or an 8,192-byte dump of a two-bank ROM cartridge. MiSTer remembers it, and the row shows the file name from then on. To take the cartridge out, open that row and press `Backspace` in the file list.
 
 - **Play it:** in Panel press `F7` and then a voice button. In Editor press `F3` in Voices to see the cartridge's voices and `Enter` to load one.
 - **Bank** selects A or B on a two-bank cartridge. It is greyed out for other cartridges.
@@ -74,7 +74,7 @@ What the DX7 writes goes into the file a second later. A `.syx` file stays a val
 
 ## Playing in Editor
 
-**Editor** is the default, including when upgrading from an older Interface setting. To use the original DX7 switches, choose **Interface → DX7 Panel** in the OSD. The header shows which keyboard is active. F10 and F11 no longer switch interfaces.
+**Editor** is the default, including when upgrading from an older Interface setting. To use the original DX7 switches, choose **Advanced → Interface → DX7 Panel** in the OSD. The header shows which keyboard is active. F10 and F11 no longer switch interfaces.
 
 | Keys | Action |
 | --- | --- |
@@ -158,17 +158,17 @@ The editor presses DX7 panel buttons for you. Yellow marks the requested field a
 
 ## Load a bank through MIDI
 
-**Load bank** is the quick way. This one sends the file to the DX7's MIDI input instead, as a computer would, so it also takes other DX7 SysEx files, such as a single voice. It works with `.syx` files and raw 4,096-byte cartridge dumps (`.bin` or `.rom`). The default settings allow SysEx and internal writes.
+**Load** is the quick way. This one sends the file to the DX7's MIDI input instead, as a computer would, so it also takes other DX7 SysEx files, such as a single voice. It works with `.syx` files and raw 4,096-byte cartridge dumps (`.bin` or `.rom`). The default settings allow SysEx and internal writes.
 
-1. If necessary, turn **INTERNAL → Write protect** off in the OSD. If you disabled SYS INFO in Panel, press `F8`, then `8` twice and `=` to restore **AVAIL**.
-2. In the OSD open **MIDI → Send SysEx file** and select the file.
+1. If necessary, turn **INTERNAL MEMORY → Write protect** off in the OSD. If you disabled SYS INFO in Panel, press `F8`, then `8` twice and `=` to restore **AVAIL**.
+2. In the OSD open **MIDI → Send SysEx** and select the file.
 3. After a bank transfer, choose a voice in Voices and press `Enter`. The previous edit buffer may be silent until you select a voice.
 
 ## MIDI
 
 ### Play a MIDI file
 
-Open **MIDI → Play MIDI file** in the MiSTer OSD and pick a Type 0
+Open **MIDI → Play `*.MID`** in the MiSTer OSD and pick a Type 0
 `.mid` file up to 32 KiB. Playback starts as soon as the file loads.
 **MIDI → Stop playback** releases the file's held notes and sustain.
 
@@ -223,7 +223,7 @@ On the **Audio & Video** page:
 - **Output filter** models the DX7's 16 kHz output filter and the way it converts one voice at a time. The default is On. Off sends the plain sum of the voices.
 - **Video mode** selects 240p (15 kHz) or 480p (31 kHz).
 
-On the **MIDI** page, **User port MIDI in** enables a MIDI receiver on the MiSTer user port. Leave it off for USB alone.
+On the **MIDI** page, set **User I/O MIDI** to **Enabled** to receive MIDI on `USER_IN[0]`. Leave it **Disabled** for USB alone. The two inputs share one receiver, so avoid sending data on both at once.
 
 MIDI volume (CC 7) changes the level in 8 steps, as on the DX7. The lowest step is silent.
 

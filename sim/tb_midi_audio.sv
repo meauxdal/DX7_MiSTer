@@ -16,11 +16,13 @@ module tb_system;
 	logic [26:0] ioctl_addr = '0;
 	logic [7:0] ioctl_dout = '0;
 	logic midi_rx = 1, reset = 1;
+	logic use_user_io = 0;
 	logic signed [15:0] audio_l, audio_r;
 	logic signed [21:0] boost_sample;
 
 	emu dut (
-		.CLK_50M(clk), .RESET(reset), .UART_RXD(midi_rx), .USER_IN(7'h7F), .OSD_STATUS(1'b0),
+		.CLK_50M(clk), .RESET(reset), .UART_RXD(use_user_io ? 1'b1 : midi_rx),
+		.USER_IN({6'h3F, use_user_io ? midi_rx : 1'b1}), .OSD_STATUS(1'b0),
 		.AUDIO_L(audio_l), .AUDIO_R(audio_r)
 	);
 
@@ -643,7 +645,7 @@ module tb_system;
 			// the saved options, sends the ROMs and then releases the reset.
 			send_bank(4104);
 			expect_no_import();
-			status[0] = 0;              // Startup voices = Battery
+			status[0] = 0;              // Autoload = Battery
 			expect_no_import();
 			status[12] = 1;
 			expect_no_import();         // changing it does not bring the bank back
@@ -662,7 +664,7 @@ module tb_system;
 			status[12] = 0;
 			send_bank(4104);
 			expect_import("Clear startup warning", 1);
-			// Files picked in the OSD count whatever Startup voices says
+			// Files picked in the OSD load regardless of Autoload
 			send_bank(4103);             // truncated
 			expect_no_import(1);
 			send_bank(4105);             // trailing byte
@@ -684,7 +686,7 @@ module tb_system;
 			send_raw(8192);
 			expect_import("Picked two-bank dump", 1);
 			$display("PASS: picked banks load at once, bad files change nothing");
-			status = 128'd1;             // launch, with Startup voices = Last bank
+			status = 128'd1;             // launch, with Autoload = Last bank
 			send_bank(4104);
 			expect_no_import();
 			status[12] = 1;
@@ -774,6 +776,25 @@ module tb_system;
 		end
 
 		check_silence("idle");
+		if ($test$plusargs("user_io")) begin
+			use_user_io = 1;
+			send_note(8'h90, 69, 100);
+			#5ms;
+			check_silence("User I/O MIDI disabled");
+			status[10] = 1;
+			send_note(8'h90, 69, 100);
+			#5ms;
+			check_pitch("User I/O MIDI A4", 440.0);
+			send_note(8'h80, 69, 64);
+			#15ms;
+			check_silence("User I/O MIDI release");
+			use_user_io = 0;
+			send_note(8'h90, 81, 100);
+			#5ms;
+			check_pitch("UART with User I/O enabled", 880.0);
+			$display("PASS: User I/O MIDI enable, note, release and UART input");
+			$finish;
+		end
 		if ($test$plusargs("dac")) begin
 			check_dac();
 			$finish;
